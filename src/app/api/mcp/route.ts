@@ -37,4 +37,13 @@ async function handle(req: Request) {
   }
 }
 
-export { handle as GET, handle as POST, handle as DELETE };
+/**
+ * Stateless server: no server-to-client SSE stream exists, so a GET is answered at once with 405 (the MCP spec's
+ * signal for "no stream here"). Without this, every connected client could hold or keep re-opening a GET stream,
+ * each one a billed function invocation that stays alive until maxDuration.
+ */
+function noStream() {
+  return new Response(null, { status: 405, headers: { Allow: "POST, DELETE" } });
+}
+
+export { noStream as GET, handle as POST, handle as DELETE };

@@ -44,5 +44,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|g/|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  // api/mcp authenticates by bearer token, so the session refresh (one Supabase auth round trip per request) is skipped there.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|g/|api/mcp|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
 };
