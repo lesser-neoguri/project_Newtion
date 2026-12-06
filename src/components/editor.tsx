@@ -15,7 +15,7 @@ import {
   useComponentsContext,
   useCreateBlockNote,
 } from "@blocknote/react";
-import { ImagePlus, Sparkles } from "lucide-react";
+import { ImagePlus, Paperclip, Sparkles } from "lucide-react";
 import { BlockNoteView } from "@blocknote/mantine";
 import { withCollaboration, YjsThreadStore } from "@blocknote/core/yjs";
 import { CommentsExtension, DefaultThreadStoreAuth } from "@blocknote/core/comments";
@@ -80,8 +80,14 @@ function AskAIButton({ onAsk }: { onAsk: (a: SelectionAttachment) => void }) {
   );
 }
 
-/** Toolbar button: pick one or more images and insert them below the current block. */
-function ImageButton() {
+/** Block type for an uploaded file: media get players/previews, everything else a file block. */
+const blockTypeFor = (f: File) =>
+  f.type.startsWith("image/") ? "image" : f.type.startsWith("video/") ? "video" : f.type.startsWith("audio/") ? "audio" : "file";
+
+const MAX_UPLOAD_MB = 50;
+
+/** Toolbar button: pick files and insert them below the current block. */
+function InsertFilesButton({ kind }: { kind: "image" | "file" }) {
   const editor = useBlockNoteEditor();
   const Components = useComponentsContext();
   const input = useRef<HTMLInputElement>(null);
@@ -90,24 +96,28 @@ function ImageButton() {
 
   const onFiles = async (files: File[]) => {
     if (!files.length || !editor.uploadFile) return;
+    const tooBig = files.filter((f) => f.size > MAX_UPLOAD_MB * 1024 * 1024);
+    if (tooBig.length) alert(`${MAX_UPLOAD_MB}MB보다 큰 파일은 올릴 수 없어요:\n${tooBig.map((f) => `${f.name} (${(f.size / 1048576).toFixed(1)}MB)`).join("\n")}`);
+    files = files.filter((f) => !tooBig.includes(f));
+    if (!files.length) return;
     setBusy(true);
     try {
       let anchor = editor.getTextCursorPosition().block;
       for (const file of files) {
         // Insert a placeholder right away, then point it at the uploaded file.
-        const placeholder = { type: "image", props: { name: file.name } } as never;
+        const placeholder = { type: blockTypeFor(file), props: { name: file.name } } as never;
         const empty = Array.isArray(anchor.content) && anchor.content.length === 0 && anchor.type === "paragraph";
         const [block] = empty ? editor.replaceBlocks([anchor], [placeholder]).insertedBlocks : editor.insertBlocks([placeholder], anchor, "after");
         try {
           const url = await editor.uploadFile(file, block.id);
-          editor.updateBlock(block, { props: { url: typeof url === "string" ? url : "" } } as never);
+          editor.updateBlock(block, { props: { url: typeof url === "string" ? url : "", name: file.name } } as never);
         } catch (e) {
           editor.removeBlocks([block]);
-          alert(`이미지 업로드 실패: ${file.name}\n${e instanceof Error ? e.message : ""}`);
+          alert(`업로드 실패: ${file.name}\n${e instanceof Error ? e.message : ""}`);
         }
         anchor = editor.getBlock(block.id) ?? anchor;
       }
-      // Leave an empty line under the images so typing can continue.
+      // Leave an empty line underneath so typing can continue.
       const next = editor.getNextBlock(anchor);
       if (!next) editor.insertBlocks([{ type: "paragraph" }], anchor, "after");
       const target = editor.getNextBlock(anchor);
@@ -117,25 +127,26 @@ function ImageButton() {
     }
   };
 
+  const image = kind === "image";
   return (
     <>
       <input
         ref={input}
         type="file"
-        accept="image/*"
+        accept={image ? "image/*" : undefined}
         multiple
         hidden
         onChange={(e) => { const f = [...(e.target.files ?? [])]; e.target.value = ""; void onFiles(f); }}
       />
       <Components.FormattingToolbar.Button
-        mainTooltip="이미지 넣기 (붙여넣기·끌어다 놓기도 돼요)"
-        label="이미지"
+        mainTooltip={image ? "이미지 넣기 (붙여넣기·끌어다 놓기도 돼요)" : `파일 첨부 (최대 ${MAX_UPLOAD_MB}MB · 끌어다 놓기도 돼요)`}
+        label={image ? "이미지" : "파일"}
         isDisabled={busy}
         // Keep the editor focused so the toolbar (and phone keyboard) don't jump.
         onClick={() => input.current?.click()}
       >
         <span className="flex items-center gap-1 px-0.5 text-[13px]">
-          <ImagePlus size={15} />{busy ? "…" : ""}
+          {image ? <ImagePlus size={15} /> : <Paperclip size={15} />}{busy ? "…" : ""}
         </span>
       </Components.FormattingToolbar.Button>
     </>
@@ -394,6 +405,19 @@ function EditorInner({
       const root = editor.domElement;
       if (!root) return;
       if (e.button !== 0 || e.shiftKey || e.altKey) return;
+      // File attachment card → download it (the URL carries the real file name).
+      const card = (e.target as HTMLElement | null)?.closest?.(".bn-file-name-with-icon") as HTMLElement | null;
+      const fileBlock = card?.closest('.bn-block-content[data-content-type="file"]') as HTMLElement | null;
+      if (card && fileBlock && root.contains(card) && fileBlock.dataset.url) {
+        e.preventDefault();
+        e.stopPropagation();
+        const link = document.createElement("a");
+        link.href = fileBlock.dataset.url;
+        link.rel = "noopener";
+        link.target = "_blank";
+        link.click();
+        return;
+      }
       const a = (e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!a || !root.contains(a)) return;
       const sel = window.getSelection();
@@ -423,7 +447,7 @@ function EditorInner({
       <TextToolbar>
         {[
           ...(editable && onAskAI ? [<AskAIButton key="ask-ai" onAsk={onAskAI} />] : []),
-          ...(editable ? [<ImageButton key="image" />] : []),
+          ...(editable ? [<InsertFilesButton key="image" kind="image" />, <InsertFilesButton key="file" kind="file" />] : []),
           ...getFormattingToolbarItems(),
         ]}
       </TextToolbar>

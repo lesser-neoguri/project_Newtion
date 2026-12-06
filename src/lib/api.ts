@@ -120,12 +120,23 @@ export async function shrinkImage(file: File, maxSide = 2000): Promise<File> {
 export async function uploadFile(sb: SupabaseClient, workspaceId: string, original: File) {
   const file = await shrinkImage(original);
   const ext = file.name.split(".").pop() || "bin";
-  const path = `${workspaceId}/${crypto.randomUUID()}.${ext}`;
+  // Images: a random name. Other files keep their name (in a unique folder) so downloads are named sensibly.
+  // Storage keys must be plain ASCII, so other characters become "_" (the block still shows the real name).
+  const media = /^(image|video|audio)\//.test(file.type);
+  let safe = file.name.normalize("NFC").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+(?=\.)/g, "").slice(-120);
+  if (!safe || safe.startsWith(".")) safe = `file.${ext}`; // e.g. an all-Korean name
+  const path = file.type.startsWith("image/")
+    ? `${workspaceId}/${crypto.randomUUID()}.${ext}`
+    : `${workspaceId}/${crypto.randomUUID()}/${safe}`;
   const { error } = await sb.storage.from("uploads").upload(path, file, {
     cacheControl: "3600",
     contentType: file.type || undefined,
     upsert: false,
   });
-  if (error) throw error;
-  return sb.storage.from("uploads").getPublicUrl(path).data.publicUrl;
+  if (error) {
+    if (/exceed|too large|maximum allowed size/i.test(error.message)) throw new Error("파일이 너무 커요 (최대 50MB).");
+    throw error;
+  }
+  // Attachments download under their real name (Content-Disposition with UTF-8 filename); media stay inline.
+  return sb.storage.from("uploads").getPublicUrl(path, media ? undefined : { download: original.name }).data.publicUrl;
 }
