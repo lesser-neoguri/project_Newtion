@@ -9,7 +9,9 @@ import type { Role } from "@/lib/types";
 
 const ROLE_LABEL: Record<Role, string> = { owner: "소유자", editor: "편집자", viewer: "뷰어" };
 
-interface Invite { id: string; email: string; role: Role; created_at: string }
+interface Invite { id: string; email: string; role: Role; created_at: string; token: string }
+
+const inviteUrl = (i: Invite) => `${window.location.origin}/join/${i.token}`;
 
 export default function SettingsPage() {
   const { sb, me, workspace, members, role, reloadMembers, reloadWorkspace } = useWorkspace();
@@ -36,9 +38,23 @@ export default function SettingsPage() {
     e.preventDefault();
     const { data, error } = await sb.rpc("invite_member", { p_workspace: workspace.id, p_email: email, p_role: inviteRole });
     if (error) return flash(error.message);
+    const invited = email.trim().toLowerCase();
     setEmail("");
-    flash(data === "added" ? "멤버로 추가했습니다." : "초대를 저장했습니다. 해당 이메일로 가입하면 자동으로 참여합니다.");
     await Promise.all([reloadMembers(), loadInvites()]);
+    if (data === "added") return flash("이미 가입한 사람이라 바로 멤버로 추가했어요.");
+    const { data: row } = await sb.from("workspace_invites").select("*").eq("workspace_id", workspace.id).eq("email", invited).maybeSingle();
+    if (row && await copy(row as Invite)) flash("초대 링크를 복사했어요. 메신저나 메일로 보내 주세요.");
+    else flash("초대를 만들었어요. 아래에서 링크를 복사해 보내 주세요.");
+  }
+
+  async function copy(i: Invite) {
+    try { await navigator.clipboard.writeText(inviteUrl(i)); return true; } catch { return false; }
+  }
+
+  function mail(i: Invite) {
+    const subject = `${workspace.name} 워크스페이스에 초대합니다`;
+    const body = `${me.display_name}님이 Newtion의 "${workspace.name}" 워크스페이스에 초대했어요.\n\n아래 링크를 열고 로그인하면 바로 참여돼요:\n${inviteUrl(i)}`;
+    window.location.href = `mailto:${encodeURIComponent(i.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   }
 
   const card = "rounded-xl border border-line p-5";
@@ -126,10 +142,18 @@ export default function SettingsPage() {
           {invites.length > 0 && (
             <div className="mt-4">
               <div className="mb-1 text-xs font-semibold text-muted">대기 중인 초대</div>
+              <p className="mb-2 text-xs text-muted">Newtion은 메일을 직접 보내지 않아요. 링크를 복사해 보내거나 ‘메일’로 내 메일 앱에서 보내세요. 링크는 한 번 쓰면 사라져요.</p>
               {invites.map((i) => (
                 <div key={i.id} className="flex items-center gap-2 py-1 text-sm">
                   <span className="flex-1 truncate">{i.email}</span>
                   <span className="text-muted">{ROLE_LABEL[i.role]}</span>
+                  {isOwner && (
+                    <>
+                      <button className="rounded-md border border-line px-2 py-0.5 text-xs hover:bg-hover"
+                        onClick={async () => flash(await copy(i) ? "초대 링크를 복사했어요." : inviteUrl(i))}>링크 복사</button>
+                      <button className="rounded-md border border-line px-2 py-0.5 text-xs hover:bg-hover" onClick={() => mail(i)}>메일</button>
+                    </>
+                  )}
                   {isOwner && (
                     <button className="text-red-500 hover:underline" onClick={async () => {
                       await sb.from("workspace_invites").delete().eq("id", i.id);
