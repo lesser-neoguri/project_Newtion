@@ -10,6 +10,8 @@ import { useWorkspace } from "./workspace-context";
 import { PropertyCell } from "./property-cell";
 import { MenuItem, Popover, Tag } from "./ui";
 import { createPage, setArchived } from "@/lib/api";
+import { todayIn } from "@/lib/calendar";
+import { actorLabel, describe, isOverdue, latestByRow, relTime, type ProgressEntry } from "@/lib/progress";
 import {
   PROP_TYPE_LABELS, uid, type DbProperty, type DbSchema, type DbView, type PropOption,
   type PropType, type PropValue,
@@ -74,6 +76,24 @@ export function DatabaseView({
       .subscribe();
     return () => { alive = false; void sb.removeChannel(ch); };
   }, [sb, pageId]);
+
+  // Progress-log boards: newest log line per card (the card shows its state, the line its last step).
+  const [latest, setLatest] = useState<Map<string, ProgressEntry>>(new Map());
+  const rowIds = rows.map((r) => r.id).join(",");
+  useEffect(() => {
+    if (!schema.progressLog || !rowIds) return;
+    let alive = true;
+    const ids = rowIds.split(",");
+    void sb.from("row_progress").select("*").in("row_id", ids).order("created_at", { ascending: false }).limit(500)
+      .then(({ data }) => { if (alive && data) setLatest(latestByRow(data as ProgressEntry[])); });
+    const ch = sb.channel(`db-progress:${pageId}`)
+      .on("postgres_changes", { event: "INSERT", schema: "public", table: "row_progress", filter: `workspace_id=eq.${workspace.id}` }, (p) => {
+        const e = p.new as ProgressEntry;
+        if (ids.includes(e.row_id)) setLatest((m) => new Map(m).set(e.row_id, e));
+      })
+      .subscribe();
+    return () => { alive = false; void sb.removeChannel(ch); };
+  }, [sb, schema.progressLog, rowIds, pageId, workspace.id]);
 
   const updateRow = useCallback(async (id: string, patch: Partial<Row>) => {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch, properties: { ...r.properties, ...(patch.properties ?? {}) } } : r)));
@@ -151,7 +171,7 @@ export function DatabaseView({
       {loading ? (
         <div className="py-10 text-center text-sm text-muted">불러오는 중…</div>
       ) : view.type === "board" ? (
-        <BoardView schema={schema} view={view} rows={filtered} updateRow={updateRow} addRow={addRow} addOption={addOption} />
+        <BoardView schema={schema} view={view} rows={filtered} updateRow={updateRow} addRow={addRow} addOption={addOption} latest={latest} />
       ) : (
         <TableView schema={schema} rows={filtered} updateRow={updateRow} addRow={addRow} addOption={addOption} onSchemaChange={onSchemaChange} />
       )}
@@ -346,8 +366,12 @@ function PropertyHeader({ prop, schema, onSchemaChange, canEdit }: {
 }
 
 // ---------------------------------------------------------------------
-function BoardView({ schema, view, rows, updateRow, addRow, addOption }: RowOps & { schema: DbSchema; view: DbView }) {
+function BoardView({ schema, view, rows, updateRow, addRow, addOption, latest }: RowOps & { schema: DbSchema; view: DbView; latest: Map<string, ProgressEntry> }) {
   const { workspace, members, canEdit } = useWorkspace();
+  const nameOf = (id: string) => members.find((m) => m.user_id === id)?.profile.display_name ?? "알 수 없음";
+  const today = todayIn("Asia/Seoul");
+  const dueProp = schema.progressLog ? schema.properties.find((p) => p.type === "date") : undefined;
+  const statusProp = schema.properties.find((p) => p.type === "status");
   const [dragOver, setDragOver] = useState<string | null>(null);
   const groupProp = schema.properties.find((p) => p.id === view.groupBy);
 
@@ -396,6 +420,9 @@ function BoardView({ schema, view, rows, updateRow, addRow, addOption }: RowOps 
                   className="block rounded-md border border-line bg-background p-2 shadow-sm hover:bg-hover"
                 >
                   <div className="text-sm font-medium">{r.icon} {r.title || "제목 없음"}</div>
+                  {dueProp && isOverdue(r.properties[dueProp.id], statusProp?.options?.find((o) => o.id === r.properties[statusProp.id])?.name, today) && (
+                    <div className="mt-0.5 text-xs font-medium text-red-500" data-overdue>기한 지남</div>
+                  )}
                   <div className="mt-1 flex flex-wrap gap-1" onClick={(e) => e.preventDefault()}>
                     {cardProps.map((p) => {
                       const v = r.properties[p.id];
@@ -407,6 +434,14 @@ function BoardView({ schema, view, rows, updateRow, addRow, addOption }: RowOps 
                       );
                     })}
                   </div>
+                  {latest.get(r.id) && (() => {
+                    const e = latest.get(r.id)!;
+                    return (
+                      <div className="mt-1.5 truncate border-t border-line pt-1 text-[11px] text-muted" data-progress title={`${actorLabel(e, nameOf)} · ${describe(e, schema, nameOf)}`}>
+                        {relTime(e.created_at)} · {describe(e, schema, nameOf)}
+                      </div>
+                    );
+                  })()}
                 </Link>
               ))}
             </div>

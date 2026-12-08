@@ -108,6 +108,8 @@ export interface DbView {
 export interface DbSchema {
   properties: DbProperty[];
   views: DbView[];
+  /** Keep an append-only progress log per row (status/select/person/date changes + notes). */
+  progressLog?: boolean;
 }
 
 export type PropValue = string | number | boolean | string[] | null;

@@ -12,6 +12,7 @@ import { useWorkspace } from "./workspace-context";
 import { Avatar, EmojiPicker, MenuItem, Popover, Spinner } from "./ui";
 import { DatabaseView } from "./database-view";
 import { PropertyCell } from "./property-cell";
+import { ProgressLog } from "./progress-log";
 import { CommentsPanel } from "./comments";
 import { TidyBar, TidyReview, useTidy } from "./tidy";
 import { VersionPreview, useSnapshot, type PageVersion } from "./versions";
@@ -222,7 +223,7 @@ export function PageView({ pageId }: { pageId: string }) {
                 <ChevronRight size={12} className="shrink-0" />
               </span>
             ))}
-            {parentDb && (
+            {parentDb && !crumbs.some((c) => c.id === parentDb.id) && (
               <span className="hidden min-w-0 items-center gap-0.5 md:flex">
                 <Link href={`/w/${workspace.id}/p/${parentDb.id}`} className="truncate rounded px-1.5 py-0.5 hover:bg-hover">
                   {parentDb.icon} {parentDb.title}
@@ -381,6 +382,9 @@ export function PageView({ pageId }: { pageId: string }) {
                   </div>
                 ))}
               </div>
+            )}
+            {page.kind === "row" && schemaForRow?.progressLog && !inBranch && (
+              <ProgressLog rowId={pageId} workspaceId={page.workspace_id} schema={schemaForRow} canEdit={editable} />
             )}
 
             {page.kind === "database" ? (

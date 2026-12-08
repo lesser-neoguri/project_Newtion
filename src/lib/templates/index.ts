@@ -467,6 +467,53 @@ const patchNotes: TemplatePage = {
   ],
 };
 
+// ---------------------------------------------------------------------
+// Shared progress board (people + agents): the card is the task, the log is its history
+// ---------------------------------------------------------------------
+const progressSchema: DbSchema = {
+  progressLog: true,
+  properties: [
+    {
+      id: "status", name: "상태", type: "status", options: [
+        { id: "todo", name: "할 일", color: "gray" },
+        { id: "doing", name: "진행 중", color: "blue" },
+        { id: "review", name: "확인 필요", color: "purple" },
+        { id: "blocked", name: "막힘", color: "red" },
+        { id: "done", name: "완료", color: "green" },
+      ],
+    },
+    { id: "assignee", name: "담당", type: "person" },
+    { id: "due", name: "기한", type: "date" },
+    { id: "priority", name: "우선순위", type: "select", options: [
+      { id: "high", name: "높음", color: "red" },
+      { id: "mid", name: "보통", color: "yellow" },
+      { id: "low", name: "낮음", color: "gray" },
+    ] },
+  ],
+  views: [
+    { id: "board", name: "보드", type: "board", groupBy: "status" },
+    { id: "byOwner", name: "담당별", type: "board", groupBy: "assignee" },
+    { id: "table", name: "전체 목록", type: "table" },
+  ],
+};
+
+const progressCardBody = [
+  h3("할 일"), p(),
+  h3("완료 조건"), todo(""),
+  h3("참고"), p(),
+];
+
+const progressBoard: TemplatePage = {
+  title: "진행 공유 보드",
+  icon: "🗂️",
+  kind: "database",
+  schema: progressSchema,
+  rows: [
+    { title: "예시: 이번 주 할 일 정리", properties: { status: "doing", priority: "mid" }, content: progressCardBody },
+    { title: "예시: 자료 조사", properties: { status: "todo", priority: "low" }, content: progressCardBody },
+  ],
+};
+
 const meeting: TemplatePage = {
   title: "회의록 · 데일리 스크럼",
   icon: "🗓️",
@@ -535,6 +582,7 @@ export const TEMPLATES: Template[] = [
   { id: "assets", name: "에셋 트래커", description: "모델·애니·VFX·사운드 에셋의 요청부터 엔진 적용까지", category: "게임 개발", page: assets },
   { id: "playtest", name: "플레이테스트 피드백", description: "테스터 피드백을 수집하고 반영 여부를 추적", category: "게임 개발", page: playtest },
   { id: "patch", name: "패치 노트", description: "버전별 신규 기능·밸런스·버그 수정 기록", category: "게임 개발", page: patchNotes },
+  { id: "progress", name: "진행 공유 보드", description: "할 일 카드를 열로 옮기며 담당·기한·상태를 공유하고, 카드마다 진행 기록이 따로 쌓여요", category: "기본", page: progressBoard },
   { id: "meeting", name: "회의록 · 데일리 스크럼", description: "팀원별 어제/오늘/블로커 공유와 액션 아이템", category: "기본", page: meeting },
   { id: "postmortem", name: "포스트모템", description: "프로젝트 종료 후 KPT 회고", category: "기본", page: postmortem },
   { id: "blank", name: "빈 페이지", description: "아무것도 없는 문서에서 시작", category: "기본", page: { title: "", icon: "📄", kind: "doc", content: [] } },
