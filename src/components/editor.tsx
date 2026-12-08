@@ -179,7 +179,7 @@ function TextToolbar({ children }: { children: React.ReactNode }) {
   if (OWN_BLOCKS.has(type)) return null;
   return <FormattingToolbar>{children}</FormattingToolbar>;
 }
-const OWN_BLOCKS = new Set(["pageLink", "pageGrid", "calendar", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery"]);
+const OWN_BLOCKS = new Set(["pageLink", "pageGrid", "calendar", "mainCalendar", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery"]);
 
 export type { BlockNoteEditor };
 export type { SelectionAttachment } from "@/lib/selection";
@@ -256,6 +256,11 @@ function EditorInner({
         upsertPageLocal(p);
         return p.id;
       } catch { return null; }
+    },
+    mainCalendar: async () => {
+      const { data, error } = await sb.rpc("ensure_main_calendar");
+      if (error || !data) { alert(`메인 캘린더를 준비하지 못했어요${error ? `: ${error.message}` : ""}`); return null; }
+      return { ref: data as string, owner: me.id };
     },
   } : { game: gameMode }), [editable, branchId, sb, workspaceId, me.id, pageId, upsertPageLocal, gridParent, gameMode]);
 

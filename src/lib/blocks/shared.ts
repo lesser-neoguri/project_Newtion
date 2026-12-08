@@ -13,7 +13,7 @@
  */
 
 export const CUSTOM_BLOCK_TYPES = [
-  "callout", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery", "pageLink", "pageGrid", "calendar",
+  "callout", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery", "pageLink", "pageGrid", "calendar", "mainCalendar",
 ] as const;
 export type CustomBlockType = (typeof CUSTOM_BLOCK_TYPES)[number];
 
@@ -35,6 +35,7 @@ export const BLOCK_CONFIGS = {
   pageLink: { type: "pageLink", propSchema: { data: { default: "" } }, content: "none" },
   pageGrid: { type: "pageGrid", propSchema: { data: { default: "" } }, content: "none" },
   calendar: { type: "calendar", propSchema: { data: { default: "" } }, content: "none" },
+  mainCalendar: { type: "mainCalendar", propSchema: { data: { default: "" } }, content: "none" },
 } as const;
 
 /** What each block is, for AI tools reading the fenced JSON. */
@@ -51,6 +52,7 @@ export const BLOCK_HELP: Record<CustomBlockType, string> = {
   pageLink: '본문 안의 하위 페이지(또는 다른 페이지) 링크. 클릭하면 그 페이지로 이동. {"pageId":"페이지 id"}',
   pageGrid: '페이지 카드 격자(사이드바 순서). {"parent":"root"} = 워크스페이스 최상위 페이지, {"parent":"페이지 id"} = 그 페이지의 하위 페이지',
   calendar: '월별 캘린더·일정. 시간은 tz(기본 Asia/Seoul) 기준 벽시계 값, UTC 변환 없음. {"tz":"Asia/Seoul","events":[{"title":"","date":"YYYY-MM-DD","endDate":"YYYY-MM-DD(선택, 여러 날)","allDay":true,"start":"HH:MM(시간 일정만)","end":"HH:MM","status":"confirmed(확정)|tentative(후보)","note":""}]}',
+  mainCalendar: '사용자 메인 캘린더 참조(일정 데이터는 블록에 없음, 소유자에게만 보임). {"ref":"calendar id","owner":"user id"} — AI는 새로 만들거나 바꾸지 말 것',
   recipe: '제작 레시피. {"recipes":[{"station":"","inputs":[{"name":"","qty":1}],"output":{"name":"","qty":1},"time":""}]}',
 };
 
