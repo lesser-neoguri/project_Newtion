@@ -371,6 +371,12 @@ select.nb-field { border-color: var(--border); padding: 1px 2px; }
 .nb-pagelink { width: 100%; margin: 1px 0; }
 .nb-pagelink-row { display: flex; align-items: center; gap: 8px; padding: 3px 4px; border-radius: 6px; color: inherit; text-decoration: none; cursor: pointer; min-width: 0; }
 .nb-pagelink-row:hover { background: var(--hover); }
+.nb-pagelink-search { display: flex; gap: 6px; align-items: center; }
+.nb-pagelink-search input { flex: 1; min-width: 0; }
+.nb-pagelink-cancel { flex: none; padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+.nb-pagelink-picker [role=option].nb-on { background: var(--hover); }
+.nb-pagelink-picker [role=option]:disabled { opacity: .55; cursor: default; }
+.nb-pagelink-note { margin-left: auto; flex: none; font-size: 11px; color: var(--muted); }
 .nb-pagelink-icon { display: inline-flex; width: 22px; justify-content: center; flex-shrink: 0; font-size: 1.1em; color: var(--muted); }
 .nb-pagelink-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 4px; }
 .nb-pagelink-missing { color: var(--muted); font-size: .9em; }
