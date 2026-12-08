@@ -7,6 +7,7 @@
  *   syncState — where it stands with an external calendar: local | pending | synced | conflict | error | readonly
  */
 import { isDate, isTime, lastDay, validateEvent, type CalEvent } from "./calendar.ts";
+import { sanitizePlace } from "./map-links.ts";
 
 export type EventSource = "newtion" | "google" | "ics";
 export type SyncState = "local" | "pending" | "synced" | "conflict" | "error" | "readonly";
@@ -28,6 +29,9 @@ export interface EventRow {
   end_time: string | null;
   status: string;
   note: string | null;
+  location_name?: string | null;
+  location_address?: string | null;
+  location_url?: string | null;
   source: string;
   sync_state: string;
   version: number;
@@ -61,6 +65,8 @@ export function fromRow(r: EventRow): MainEvent | null {
   if (isDate(r.end_date) && r.end_date > r.start_date) e.endDate = r.end_date;
   if (!r.all_day) { e.start = hm(r.start_time); const end = hm(r.end_time); if (end) e.end = end; }
   if (r.note) e.note = r.note;
+  const place = sanitizePlace({ name: r.location_name, address: r.location_address, url: r.location_url });
+  if (place) e.place = place;
   return validateEvent(e) === null ? e : null;
 }
 
@@ -75,7 +81,14 @@ export function toWritable(e: CalEvent) {
     end_time: !e.allDay && isTime(e.end) ? e.end : null,
     status: e.status,
     note: e.note?.trim() || null,
+    // only allowlisted links survive sanitizePlace; the DB checks the same allowlist again
+    ...placeColumns(e),
   };
+}
+
+export function placeColumns(e: Pick<CalEvent, "place">) {
+  const p = sanitizePlace(e.place);
+  return { location_name: p?.name ?? null, location_address: p?.address ?? null, location_url: p?.url ?? null };
 }
 
 /** Read-only in the app: subscribed feeds (ICS) can't be written back. */

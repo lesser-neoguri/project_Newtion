@@ -51,7 +51,12 @@ async function slash(p, query, title) {
   await p.locator(".bn-suggestion-menu-item", { hasText: title }).first().click();
 }
 const mainBlocks = (p) => p.locator('[data-content-type="mainCalendar"]');
-async function addEvent(scope, { title, date, endDate, allDay = true, start, end, tentative = false }) {
+/** Form → "다음: 확인" → confirmation panel → 저장 */
+async function confirmSave(scope) {
+  await scope.locator('.nb-cal-form button:has-text("다음: 확인")').click();
+  await scope.locator('section[aria-label="저장 전 확인"] button:has-text("저장")').click();
+}
+async function addEvent(scope, { title, date, endDate, allDay = true, start, end, tentative = false, target }) {
   await scope.locator('button:has-text("+ 일정")').first().click();
   const form = scope.locator(".nb-cal-form");
   await form.locator('input[aria-label="일정 제목"]').fill(title);
@@ -63,8 +68,9 @@ async function addEvent(scope, { title, date, endDate, allDay = true, start, end
     if (end) await form.locator('input[type=time]').nth(1).fill(end);
   }
   if (tentative) await form.locator('label:has-text("후보") input').check();
-  await form.locator('button:has-text("추가")').click();
-  await scope.locator(".nb-cal-form").waitFor({ state: "detached", timeout: 8000 });
+  if (target) await form.locator('select[aria-label="저장할 캘린더"]').selectOption({ label: target });
+  await confirmSave(scope);
+  await scope.locator(".nb-cal-confirm").waitFor({ state: "detached", timeout: 8000 });
   await scope.locator(`[data-date="${date}"] .nb-cal-chip`, { hasText: title }).first().waitFor({ timeout: 8000 });
 }
 /** wait until the page's debounced save has gone through */
@@ -204,10 +210,10 @@ const chipsOn = (scope, date, title) => scope.locator(`[data-date="${date}"] .nb
     await b1.locator(".nb-cal-row", { hasText: "합성 점심" }).click();
     await b2.locator(".nb-cal-row", { hasText: "합성 점심" }).click();
     await b1.locator('input[aria-label="일정 제목"]').fill("합성 점심(탭1)");
-    await b1.locator('.nb-cal-form button:has-text("저장")').click();
-    await b1.locator(".nb-cal-form").waitFor({ state: "detached" });
+    await confirmSave(b1);
+    await b1.locator(".nb-cal-confirm").waitFor({ state: "detached" });
     await b2.locator('input[aria-label="일정 제목"]').fill("합성 점심(탭2)");
-    await b2.locator('.nb-cal-form button:has-text("저장")').click();
+    await confirmSave(b2);
     await b2.locator('.nb-cal-err:has-text("다른 곳에서 먼저 바뀌었어요")').waitFor({ timeout: 8000 });
     const ev = await rest(`calendar_events?title=like.${encodeURIComponent("합성 점심%")}&select=title,version`);
     assert.deepEqual(ev.map((x) => x.title), ["합성 점심(탭1)"]);
@@ -220,7 +226,7 @@ const chipsOn = (scope, date, title) => scope.locator(`[data-date="${date}"] .nb
     await open(m, subPage);
     const sub = m.locator('[data-content-type="calendar"]').first();
     await sub.locator(".nb-cal-scope", { hasText: "동기화하지 않아요" }).waitFor();
-    await addEvent(sub, { title: "합성 서브 일정", date: "2026-12-20" });
+    await addEvent(sub, { title: "합성 서브 일정", date: "2026-12-20", target: "이 페이지 캘린더" });
     const ev = await rest(`calendar_events?title=eq.${encodeURIComponent("합성 서브 일정")}&select=id`);
     assert.equal(ev.length, 0, "서브 일정은 메인 테이블에 없음");
   });

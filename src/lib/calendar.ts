@@ -6,6 +6,9 @@
  * event at 14:00 stays 14:00 for everyone reading the page, whatever their device's zone.
  */
 
+import { sanitizePlace, type Place } from "./map-links.ts";
+
+export type { Place };
 export const DEFAULT_TZ = "Asia/Seoul";
 
 export type EventStatus = "confirmed" | "tentative";
@@ -25,6 +28,8 @@ export interface CalEvent {
   /** confirmed = 확정, tentative = 후보 */
   status: EventStatus;
   note?: string;
+  /** 장소: name / address / allowlisted Google·Apple map link. Opened only as an external link. */
+  place?: Place;
 }
 
 export interface CalendarData {
@@ -147,6 +152,8 @@ export function normalizeCalendar(raw: Partial<CalendarData> | undefined): Calen
     if (isDate(x.endDate) && x.endDate > e.date) e.endDate = x.endDate;
     if (!allDay) { e.start = x.start; if (isTime(x.end)) e.end = x.end; }
     if (typeof x.note === "string" && x.note) e.note = x.note;
+    const place = sanitizePlace(x.place); // drops links that aren't allowlisted map links
+    if (place) e.place = place;
     if (validateEvent(e) === null) events.push(e);
   });
   const month = typeof raw?.month === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(raw.month) ? raw.month : undefined;

@@ -42,7 +42,7 @@ async function load(sb: SupabaseClient, ref: string) {
   if (error) return publish(ref, { status: "error", message: error.message });
   if (!cal) return publish(ref, { status: "hidden" }); // not mine (or gone): reveal nothing
   const { data, error: e2 } = await sb.from("calendar_events")
-    .select("id, title, start_date, end_date, all_day, start_time, end_time, status, note, source, sync_state, version")
+    .select("id, title, start_date, end_date, all_day, start_time, end_time, status, note, location_name, location_address, location_url, source, sync_state, version")
     .eq("calendar_id", ref).order("start_date");
   if (e2) return publish(ref, { status: "error", message: e2.message });
   const events = (data as EventRow[]).map(fromRow).filter((x): x is MainEvent => !!x);
@@ -122,6 +122,7 @@ export function MainCalendarView({ block, editor }: { block: AnyBlock; editor: A
   return (
     <CalendarUI<MainEvent> id={block.id} icon="🗓️" title="메인 캘린더" tz={state.tz} events={state.events}
       editable={mine}
+      targets={[{ id: "main", label: "메인 캘린더", hint: "나만 보기 · 모든 메인 캘린더 블록에 표시돼요." }]}
       canEditEvent={(e) => !isReadOnly(e)}
       onSave={onSave} onRemove={onRemove}
       headerExtra={<span className="nb-cal-private" title="이 블록의 일정은 나에게만 보여요. 페이지를 공유해도 다른 사람에게는 잠긴 자리만 보여요."><Lock size={11} /> 나만 보기</span>}

@@ -38,12 +38,21 @@ test("같은 날 종일 일정이 시간 일정보다 먼저", () => {
 test("저장 형식 왕복: 클라이언트는 출처·동기화 필드를 쓰지 않음", () => {
   const e = fromRow(row({ all_day: false, start_time: "14:00:00", end_time: "15:30:00", note: " 메모 " }))!;
   const w = toWritable(e);
-  assert.deepEqual(Object.keys(w).sort(), ["all_day", "end_date", "end_time", "note", "start_date", "start_time", "status", "title"]);
+  assert.deepEqual(Object.keys(w).sort(), ["all_day", "end_date", "end_time", "location_address", "location_name", "location_url", "note", "start_date", "start_time", "status", "title"]);
+  assert.ok(!("source" in w) && !("sync_state" in w));
   assert.equal(w.start_time, "14:00");
   assert.equal(w.end_date, "2026-12-10");
   const allDay = toWritable({ ...e, allDay: true });
   assert.equal(allDay.start_time, null);
   assert.equal(allDay.end_time, null);
+});
+
+test("장소: 행 ↔ 이벤트, 허용 안 된 링크는 읽을 때도 버림", () => {
+  const e = fromRow(row({ location_name: "합성 카페", location_address: null, location_url: "https://maps.app.goo.gl/AbC" }))!;
+  assert.deepEqual(e.place, { name: "합성 카페", url: "https://maps.app.goo.gl/AbC" });
+  assert.deepEqual(fromRow(row({ location_name: null, location_url: "https://evil.example/maps" }))!.place, undefined);
+  const w = toWritable({ ...e, place: { name: " 합성 카페 ", url: "https://evil.example/maps" } });
+  assert.deepEqual([w.location_name, w.location_address, w.location_url], ["합성 카페", null, null]);
 });
 
 test("잘못된 행은 버림 (종료 < 시작, 시간 없는 시간 일정)", () => {
