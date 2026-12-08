@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
-  ChevronRight, ChevronsUpDown, FileText, LayoutTemplate, LogOut, MoreHorizontal, Plus, Search,
+  ChevronRight, ChevronsUpDown, FileText, Home, LayoutTemplate, LogOut, MoreHorizontal, Plus, Search,
   Settings, Star, Table2, Trash2, PanelLeftClose, Check, MessageCircle,
 } from "lucide-react";
 import { useWorkspace } from "./workspace-context";
@@ -45,12 +45,13 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const children = useMemo(() => {
     const map = new Map<string | null, PageMeta[]>();
     for (const p of pages) {
+      if (p.id === workspace.home_page_id) continue; // the home page has its own nav entry
       const key = p.parent_id;
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(p);
     }
     return map;
-  }, [pages]);
+  }, [pages, workspace.home_page_id]);
 
   async function newPage(parentId: string | null) {
     const page = await createPage(sb, { workspaceId: workspace.id, userId: me.id, parentId });
@@ -98,6 +99,7 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
       </div>
 
       <nav className="space-y-0.5 px-2">
+        <NavButton icon={<Home size={16} />} label="홈" onClick={() => router.push(`/w/${workspace.id}`)} />
         <NavButton icon={<Search size={16} />} label="검색" hint="⌘K" onClick={() => ui.setSearchOpen(true)} />
         <NavButton icon={<MessageCircle size={16} />} label="메시지" badge={dm.unread} onClick={() => router.push(`/w/${workspace.id}/messages`)} />
         <NavButton icon={<LayoutTemplate size={16} />} label="템플릿" onClick={() => ui.setTemplatesOpen({ parentId: null })} />

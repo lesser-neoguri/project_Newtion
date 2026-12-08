@@ -178,7 +178,7 @@ function TextToolbar({ children }: { children: React.ReactNode }) {
   if (OWN_BLOCKS.has(type)) return null;
   return <FormattingToolbar>{children}</FormattingToolbar>;
 }
-const OWN_BLOCKS = new Set(["pageLink", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery"]);
+const OWN_BLOCKS = new Set(["pageLink", "pageGrid", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery"]);
 
 export type { BlockNoteEditor };
 export type { SelectionAttachment } from "@/lib/selection";
@@ -243,9 +243,11 @@ function EditorInner({
   const theme = useColorScheme();
   const coarse = useCoarsePointer();
   const fragment = doc.getXmlFragment("document-store");
-  const { members, role, upsertPageLocal } = useWorkspace();
+  const { members, role, upsertPageLocal, workspace } = useWorkspace();
+  const gridParent = workspace.home_page_id === pageId ? "root" : pageId;
   // "/페이지": a new child page placed where the cursor is (not on branches: the child would outlive the branch).
   const pageCtx = useMemo(() => (editable && !branchId ? {
+    gridParent,
     newSubpage: async () => {
       try {
         const p = await createPage(sb, { workspaceId, userId: me.id, parentId: pageId });
@@ -253,7 +255,7 @@ function EditorInner({
         return p.id;
       } catch { return null; }
     },
-  } : {}), [editable, branchId, sb, workspaceId, me.id, pageId, upsertPageLocal]);
+  } : {}), [editable, branchId, sb, workspaceId, me.id, pageId, upsertPageLocal, gridParent]);
 
   // Comments on selected text: threads live in the same Y.Doc (map "threads"), so they sync live
   // and are saved with the page. Viewers can read threads but not write (they can't save the page).

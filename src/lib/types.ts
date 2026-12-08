@@ -13,6 +13,7 @@ export interface Workspace {
   name: string;
   icon: string;
   created_by: string;
+  home_page_id?: string | null;
 }
 
 export interface Member {

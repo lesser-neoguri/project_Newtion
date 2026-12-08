@@ -380,3 +380,12 @@ select.nb-field { border-color: var(--border); padding: 1px 2px; }
 .nb-pagelink-picker > div { display: flex; flex-direction: column; margin-top: 2px; }
 .nb-pagelink-picker button { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; text-align: left; font-size: .9em; min-width: 0; }
 .nb-pagelink-picker button:hover { background: var(--hover); }
+
+/* Page grid block: pages as cards (workspace home, or a page's children) */
+.nb-pagegrid { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin: 6px 0 14px; }
+.nb-pagecard { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-height: 104px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; color: inherit; text-decoration: none; cursor: pointer; text-align: left; transition: background .12s; min-width: 0; }
+.nb-pagecard:hover { background: var(--hover); }
+.nb-pagecard-icon { font-size: 26px; line-height: 1; color: var(--muted); }
+.nb-pagecard-title { font-weight: 500; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-pagecard-new { flex-direction: row; align-items: center; justify-content: center; border-style: dashed; color: var(--muted); }
+@media (max-width: 640px) { .nb-pagegrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .nb-pagecard { min-height: 88px; padding: 12px; } }

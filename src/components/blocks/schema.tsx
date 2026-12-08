@@ -8,7 +8,7 @@ import { PIXELCODE_DEFAULT, PixelCodeView } from "./pixel-code";
 import { PIXEL_DEFAULT, PixelArtView, PIXELART_PRESETS, SPRITE_DEFAULT, SpriteSheetView } from "./pixel-blocks";
 import { CURVE_DEFAULT, CurveView, DROP_DEFAULT, DropTableView } from "./data-blocks";
 import { GALLERY_DEFAULT, SpriteGalleryView } from "./sprite-gallery";
-import { PageLinkView } from "./page-link";
+import { PageGridView, PageLinkView } from "./page-link";
 import type { AnyEditor } from "./common";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -32,6 +32,7 @@ export const newtionSchema = BlockNoteSchema.create({
     recipe: plain("recipe", RecipeView)(),
     spriteGallery: plain("spriteGallery", SpriteGalleryView)(),
     pageLink: plain("pageLink", PageLinkView)(),
+    pageGrid: plain("pageGrid", PageGridView)(),
   } as any,
 });
 
@@ -68,7 +69,7 @@ function customItems(editor: AnyEditor): DefaultReactSuggestionItem[] {
 }
 
 /** Subpages live in the body: "/페이지" makes a new child page right here, "/페이지 링크" points at an existing one. */
-export interface PageCtx { newSubpage?: () => Promise<string | null> }
+export interface PageCtx { newSubpage?: () => Promise<string | null>; gridParent?: string }
 
 function pageItems(editor: AnyEditor, ctx: PageCtx): DefaultReactSuggestionItem[] {
   const icon = (s: string) => <span className="text-base leading-none">{s}</span>;
@@ -93,6 +94,14 @@ function pageItems(editor: AnyEditor, ctx: PageCtx): DefaultReactSuggestionItem[
     aliases: ["link", "page link", "링크", "연결", "멘션"],
     onItemClick: () => { insertOrUpdateBlockForSlashMenu(editor, { type: "pageLink", props: { data: JSON.stringify({ pageId: "" }) } } as any); },
   });
+  if (ctx.gridParent) {
+    const parent = ctx.gridParent;
+    items.push({
+      title: "페이지 격자", subtext: parent === "root" ? "최상위 페이지를 카드로 보기" : "하위 페이지를 카드로 보기", group: "페이지", icon: icon("🗂️"),
+      aliases: ["grid", "cards", "gallery", "격자", "바둑판", "카드", "목록", "하위"],
+      onItemClick: () => { insertOrUpdateBlockForSlashMenu(editor, { type: "pageGrid", props: { data: JSON.stringify({ parent }) } } as any); },
+    });
+  }
   return items;
 }
 

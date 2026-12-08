@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileText, Table2 } from "lucide-react";
+import { FileText, Plus, Table2 } from "lucide-react";
 import { useWorkspace } from "@/components/workspace-context";
+import { createPage } from "@/lib/api";
 import { useBlockData, type AnyBlock, type AnyEditor } from "./common";
 
 export const PAGELINK_DEFAULT = { pageId: "" };
@@ -65,6 +66,50 @@ function PagePicker({ onPick }: { onPick: (id: string) => void }) {
         ))}
         {!list.length && <span className="nb-pagelink-missing">찾는 페이지가 없어요</span>}
       </div>
+    </div>
+  );
+}
+
+export const PAGEGRID_DEFAULT = { parent: "root" };
+
+/** Pages as cards in a grid, in sidebar order: the workspace's top-level pages ("root") or a page's children. */
+export function PageGridView({ block, editor }: { block: AnyBlock; editor: AnyEditor }) {
+  const [data, , editable] = useBlockData(block, editor, PAGEGRID_DEFAULT);
+  const { pages, workspace, sb, me, upsertPageLocal } = useWorkspace();
+  const router = useRouter();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const stop = (e: Event) => e.stopPropagation();
+    el.addEventListener("mousedown", stop);
+    el.addEventListener("touchstart", stop);
+    return () => { el.removeEventListener("mousedown", stop); el.removeEventListener("touchstart", stop); };
+  }, []);
+
+  const parent = data.parent === "root" ? null : data.parent;
+  const list = pages.filter((p) => p.parent_id === parent && p.id !== workspace.home_page_id);
+  const open = (id: string) => router.push(`/w/${workspace.id}/p/${id}`);
+
+  return (
+    <div ref={ref} className="nb-pagegrid" contentEditable={false}>
+      {list.map((p) => (
+        <a key={p.id} href={`/w/${workspace.id}/p/${p.id}`} className="nb-pagecard"
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); open(p.id); }}>
+          <span className="nb-pagecard-icon">{p.icon ?? (p.kind === "database" ? <Table2 size={22} /> : <FileText size={22} />)}</span>
+          <span className="nb-pagecard-title">{p.title || "제목 없음"}</span>
+        </a>
+      ))}
+      {editable && (
+        <button type="button" className="nb-pagecard nb-pagecard-new" onClick={async () => {
+          const p = await createPage(sb, { workspaceId: workspace.id, userId: me.id, parentId: parent });
+          upsertPageLocal(p);
+          open(p.id);
+        }}>
+          <Plus size={18} /> 새 페이지
+        </button>
+      )}
+      {!list.length && !editable && <span className="nb-pagelink-missing">아직 페이지가 없어요</span>}
     </div>
   );
 }

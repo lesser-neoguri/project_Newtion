@@ -272,7 +272,7 @@ export function PageView({ pageId }: { pageId: string }) {
                   <LayoutTemplate size={14} /> 하위에 템플릿 추가
                 </MenuItem>
               )}
-              {canEdit && !page.archived_at && (
+              {canEdit && !page.archived_at && pageId !== workspace.home_page_id && (
                 <MenuItem danger onClick={async () => {
                   setMenu(false);
                   await setArchived(sb, pageId, true);
@@ -500,6 +500,8 @@ function useEmbeddedPages(editor: BlockNoteEditor | null) {
       const out = new Set<string>();
       const walk = (blocks: { type: string; props?: { data?: string }; children?: unknown[] }[]) => blocks.forEach((b) => {
         if (b.type === "pageLink") { try { const id = JSON.parse(b.props?.data || "{}").pageId; if (id) out.add(id); } catch {} }
+        // A page grid of this page's children shows all of them.
+        if (b.type === "pageGrid") { try { const parent = JSON.parse(b.props?.data || "{}").parent; if (parent) out.add(`grid:${parent}`); } catch {} }
         if (b.children?.length) walk(b.children as never);
       });
       walk(editor.document as never);
@@ -517,7 +519,7 @@ function SubPages({ editor, childPages, canEdit }: { editor: BlockNoteEditor | n
   const { workspace } = useWorkspace();
   const embedded = useEmbeddedPages(editor);
   if (!embedded) return null;
-  const loose = childPages.filter((c) => !embedded.has(c.id));
+  const loose = childPages.filter((c) => !embedded.has(c.id) && !embedded.has(`grid:${c.parent_id}`));
   if (!loose.length) return null;
   const place = (ids: string[]) => {
     if (!editor) return;
