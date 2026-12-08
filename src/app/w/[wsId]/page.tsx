@@ -40,10 +40,13 @@ export default function WorkspaceHome() {
           </section>
         )}
 
-        <section className="mt-12">
-          <h2 className="mb-3 text-sm font-semibold text-muted">🎮 템플릿으로 시작하기</h2>
-          <TemplateGallery parentId={null} compact />
-        </section>
+        {/* Only for a new, empty workspace. Afterwards templates live behind the sidebar's 템플릿 button. */}
+        {pages.length === 0 && (
+          <section className="mt-12">
+            <h2 className="mb-3 text-sm font-semibold text-muted">🎮 템플릿으로 시작하기</h2>
+            <TemplateGallery parentId={null} compact />
+          </section>
+        )}
       </div>
     </div>
   );
