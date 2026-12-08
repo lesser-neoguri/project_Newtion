@@ -51,8 +51,8 @@ export function ProgressLog({ rowId, workspaceId, schema, canEdit }: { rowId: st
 
   return (
     <section className="mb-6 rounded-lg border border-line p-3" aria-label="진행 기록">
-      <div className="mb-2 flex items-center gap-2 text-sm font-medium">
-        <History size={14} /> 진행 기록
+      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm font-medium">
+        <span className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap"><History size={14} /> 진행 기록</span>
         <span className="text-xs font-normal text-muted">카드 내용과 따로 쌓이는 기록 · 고치거나 지울 수 없어요</span>
       </div>
       {canEdit && (
