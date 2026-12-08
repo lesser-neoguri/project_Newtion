@@ -73,6 +73,8 @@ insert into results select '소유자: ICS 일정 삭제 불가 (0행)', '0',
 insert into results select '소유자: 구글 출처 일정은 앱에서 수정 가능', '1',
   pg_temp.affected($q$ update public.calendar_events set title = '합성 구글 일정(수정)' where source = 'google' $q$);
 insert into results select '소유자: 전체 4건 조회', '4', pg_temp.rows('select 1 from public.calendar_events');
+insert into results select '동기화된 일정을 사용자가 고치면 sync_state=pending (출처는 google 유지)', 'google|pending',
+  (select source || '|' || sync_state from public.calendar_events where external_id = 'g-evt-1');
 reset role;
 
 -- ---------- everyone else: nothing visible, nothing writable ----------

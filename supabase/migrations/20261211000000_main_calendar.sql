@@ -59,6 +59,14 @@ returns trigger language plpgsql set search_path = '' as $$
 begin
   new.version := old.version + 1;
   new.updated_at := now();
+  -- a user edit of an event that is already in sync needs to be pushed (the sync job, running with
+  -- service privileges, sets sync_state itself)
+  if (select auth.role()) = 'authenticated' and old.sync_state = 'synced'
+     and (new.title, new.start_date, new.end_date, new.all_day, new.start_time, new.end_time, new.status, new.note)
+         is distinct from
+         (old.title, old.start_date, old.end_date, old.all_day, old.start_time, old.end_time, old.status, old.note) then
+    new.sync_state := 'pending';
+  end if;
   return new;
 end $$;
 drop trigger if exists calendar_events_touch on public.calendar_events;
