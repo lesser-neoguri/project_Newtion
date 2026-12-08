@@ -71,33 +71,51 @@ function customItems(editor: AnyEditor): DefaultReactSuggestionItem[] {
 /** Subpages live in the body: "/페이지" makes a new child page right here, "/페이지 링크" points at an existing one. */
 export interface PageCtx { newSubpage?: () => Promise<string | null>; gridParent?: string }
 
+/**
+ * "/" → 페이지 · 링크 (shown in every mode, not only game mode):
+ *  ① 새 하위 페이지 — creates ONE child of this page and puts its page block right here.
+ *  ② 기존 페이지 넣기 — a page block pointing at a page you can already open (search by title).
+ * Both insert a clickable page block ({pageId} only). Plain URL links and the "본문에 없는 하위 페이지"
+ * list under the body are unchanged.
+ */
 function pageItems(editor: AnyEditor, ctx: PageCtx): DefaultReactSuggestionItem[] {
   const icon = (s: string) => <span className="text-base leading-none">{s}</span>;
   const items: DefaultReactSuggestionItem[] = [];
   if (ctx.newSubpage) {
     const make = ctx.newSubpage;
+    let busy = false; // one click = one page, even if the menu fires twice
     items.push({
-      title: "페이지", subtext: "이 자리에 새 하위 페이지 만들기", group: "페이지", icon: icon("📄"),
-      aliases: ["page", "subpage", "하위", "하위페이지", "새 페이지", "문서"],
+      title: "새 하위 페이지", subtext: "이 페이지 아래에 새 페이지를 만들고 이 자리에 넣기", group: "페이지 · 링크", icon: icon("📄"),
+      aliases: ["페이지", "하위 페이지", "하위페이지", "새 페이지", "새페이지", "문서", "page", "new page", "subpage", "sub page", "child page"],
       onItemClick: () => {
-        const placeholder = insertOrUpdateBlockForSlashMenu(editor, { type: "pageLink", props: { data: JSON.stringify({ pageId: "" }) } } as any);
+        if (busy) return;
+        busy = true;
+        const placeholder = insertOrUpdateBlockForSlashMenu(editor, { type: "pageLink", props: { data: JSON.stringify({ pageId: "", pending: Date.now() }) } } as any);
         void make().then((id) => {
+          busy = false;
           const b = placeholder && editor.getBlock(placeholder.id);
-          if (!b) return;
-          if (id) editor.updateBlock(b.id, { props: { data: JSON.stringify({ pageId: id }) } });
+          if (!id) {
+            if (b) editor.updateBlock(b.id, { props: { data: JSON.stringify({ pageId: "" }) } });
+            alert("새 하위 페이지를 만들지 못했어요. 다시 시도해 주세요.");
+            return;
+          }
+          // If the placeholder was deleted meanwhile, the page still exists and shows in "본문에 없는 하위 페이지".
+          if (b) editor.updateBlock(b.id, { props: { data: JSON.stringify({ pageId: id }) } });
         });
       },
     });
   }
-  items.push({
-    title: "페이지 링크", subtext: "이미 있는 페이지를 본문에 걸기", group: "페이지", icon: icon("🔗"),
-    aliases: ["link", "page link", "링크", "연결", "멘션"],
-    onItemClick: () => { insertOrUpdateBlockForSlashMenu(editor, { type: "pageLink", props: { data: JSON.stringify({ pageId: "" }) } } as any); },
-  });
+  {
+    items.push({
+      title: "기존 페이지 넣기", subtext: "볼 수 있는 페이지를 제목으로 찾아 이 자리에 넣기 (원본은 그대로)", group: "페이지 · 링크", icon: icon("🔗"),
+      aliases: ["페이지 링크", "페이지링크", "기존", "링크", "연결", "넣기", "불러오기", "link", "page link", "existing page", "insert page", "mention"],
+      onItemClick: () => { insertOrUpdateBlockForSlashMenu(editor, { type: "pageLink", props: { data: JSON.stringify({ pageId: "" }) } } as any); },
+    });
+  }
   if (ctx.gridParent) {
     const parent = ctx.gridParent;
     items.push({
-      title: "페이지 격자", subtext: parent === "root" ? "최상위 페이지를 카드로 보기" : "하위 페이지를 카드로 보기", group: "페이지", icon: icon("🗂️"),
+      title: "페이지 격자", subtext: parent === "root" ? "최상위 페이지를 카드로 보기" : "하위 페이지를 카드로 보기", group: "페이지 · 링크", icon: icon("🗂️"),
       aliases: ["grid", "cards", "gallery", "격자", "바둑판", "카드", "목록", "하위"],
       onItemClick: () => { insertOrUpdateBlockForSlashMenu(editor, { type: "pageGrid", props: { data: JSON.stringify({ parent }) } } as any); },
     });

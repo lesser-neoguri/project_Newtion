@@ -1,13 +1,20 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { FileText, Plus, Table2 } from "lucide-react";
 import { useWorkspace } from "@/components/workspace-context";
 import { createPage } from "@/lib/api";
+import { linkedPageIds, pageCandidates } from "@/lib/page-pick";
 import { useBlockData, type AnyBlock, type AnyEditor } from "./common";
 
-export const PAGELINK_DEFAULT = { pageId: "" };
+/**
+ * Block data is only {pageId} (plus a short-lived "pending" while "/새 하위 페이지" creates the page).
+ * Titles are never stored: every reader sees the title from their own permitted page list.
+ */
+export const PAGELINK_DEFAULT: { pageId: string; pending?: number } = { pageId: "" };
+/** A creation that hasn't finished after this long (tab closed mid-way) falls back to the picker. */
+const PENDING_MS = 15000;
 
 /** A subpage (or any page) placed inside the body, Notion-style: icon + title, click to open. */
 export function PageLinkView({ block, editor }: { block: AnyBlock; editor: AnyEditor }) {
@@ -28,11 +35,19 @@ export function PageLinkView({ block, editor }: { block: AnyBlock; editor: AnyEd
 
   const page = pages.find((p) => p.id === data.pageId);
   const href = `/w/${workspace.id}/p/${data.pageId}`;
+  // Compared with when this view mounted: a page reopened long after an unfinished creation shows the picker.
+  const [mountedAt] = useState(() => Date.now());
+  const pending = !data.pageId && typeof data.pending === "number" && mountedAt - data.pending < PENDING_MS;
+  const remove = () => { try { editor.removeBlocks([block.id]); } catch { /* already gone */ } };
 
   return (
-    <div ref={ref} className="nb-pagelink" contentEditable={false}>
-      {!data.pageId ? (
-        editable ? <PagePicker onPick={(id) => set({ pageId: id })} /> : <span className="nb-pagelink-missing">연결된 페이지 없음</span>
+    <div ref={ref} className="nb-pagelink" contentEditable={false} data-page-id={data.pageId || undefined}>
+      {pending ? (
+        <span className="nb-pagelink-row nb-pagelink-missing" role="status"><FileText size={18} />새 하위 페이지 만드는 중…</span>
+      ) : !data.pageId ? (
+        editable
+          ? <PagePicker editor={editor} onPick={(id) => set({ pageId: id })} onCancel={remove} />
+          : <span className="nb-pagelink-missing">연결된 페이지 없음</span>
       ) : !page ? (
         <span className="nb-pagelink-row nb-pagelink-missing"><FileText size={18} />삭제됐거나 볼 수 없는 페이지</span>
       ) : (
@@ -47,24 +62,52 @@ export function PageLinkView({ block, editor }: { block: AnyBlock; editor: AnyEd
   );
 }
 
-function PagePicker({ onPick }: { onPick: (id: string) => void }) {
+/**
+ * "기존 페이지 넣기": pages of this workspace the reader can open (RLS-loaded list), searched by title.
+ * The current page and pages already placed in this document can't be picked (no self-link, no duplicates).
+ * Nothing about the picked page changes: it isn't moved, copied or re-shared.
+ */
+function PagePicker({ editor, onPick, onCancel }: { editor: AnyEditor; onPick: (id: string) => void; onCancel: () => void }) {
   const { pages } = useWorkspace();
+  const params = useParams<{ pageId?: string }>();
   const [q, setQ] = useState("");
-  const list = pages
-    .filter((p) => (p.title || "제목 없음").toLowerCase().includes(q.trim().toLowerCase()))
-    .slice(0, 8);
+  const [at, setAt] = useState(0);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const linked = linkedPageIds(editor.document as any);
+  const list = pageCandidates(pages, q, { selfId: params?.pageId ?? null, linked });
+  const pickable = list.filter((c) => !c.linked);
+  const cur = pickable[Math.min(at, Math.max(pickable.length - 1, 0))];
+  const pick = (id: string) => {
+    // re-check at the moment of picking (a collaborator may have just placed it)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if (linkedPageIds(editor.document as any).has(id)) return;
+    onPick(id);
+  };
   return (
     <div className="nb-pagelink-picker">
-      <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="연결할 페이지 검색…"
-        onKeyDown={(e) => { if (e.key === "Enter" && list[0]) onPick(list[0].id); }} />
-      <div>
-        {list.map((p) => (
-          <button key={p.id} type="button" onClick={() => onPick(p.id)}>
+      <div className="nb-pagelink-search">
+        <input autoFocus value={q} placeholder="넣을 페이지 제목 검색…" aria-label="넣을 페이지 검색"
+          role="combobox" aria-expanded aria-controls="nb-pagelink-list"
+          onChange={(e) => { setQ(e.target.value); setAt(0); }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return; // Korean IME: wait for the syllable
+            if (e.key === "ArrowDown") { e.preventDefault(); setAt((i) => Math.min(i + 1, pickable.length - 1)); }
+            if (e.key === "ArrowUp") { e.preventDefault(); setAt((i) => Math.max(i - 1, 0)); }
+            if (e.key === "Enter" && cur) { e.preventDefault(); pick(cur.page.id); }
+            if (e.key === "Escape") { e.preventDefault(); onCancel(); }
+          }} />
+        <button type="button" className="nb-pagelink-cancel" onClick={onCancel}>취소</button>
+      </div>
+      <div id="nb-pagelink-list" role="listbox" aria-label="넣을 수 있는 페이지">
+        {list.map(({ page: p, linked: already }) => (
+          <button key={p.id} type="button" role="option" aria-selected={cur?.page.id === p.id} disabled={already}
+            className={cur?.page.id === p.id ? "nb-on" : ""} onClick={() => pick(p.id)}>
             <span className="nb-pagelink-icon">{p.icon ?? (p.kind === "database" ? <Table2 size={15} /> : <FileText size={15} />)}</span>
             <span className="truncate">{p.title || "제목 없음"}</span>
+            {already && <span className="nb-pagelink-note">이미 이 문서에 있어요</span>}
           </button>
         ))}
-        {!list.length && <span className="nb-pagelink-missing">찾는 페이지가 없어요</span>}
+        {!list.length && <span className="nb-pagelink-missing">찾는 페이지가 없어요 (이 워크스페이스에서 볼 수 있는 페이지만 보여요)</span>}
       </div>
     </div>
   );
