@@ -13,7 +13,7 @@
  */
 
 export const CUSTOM_BLOCK_TYPES = [
-  "callout", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery", "pageLink", "pageGrid",
+  "callout", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery", "pageLink", "pageGrid", "calendar",
 ] as const;
 export type CustomBlockType = (typeof CUSTOM_BLOCK_TYPES)[number];
 
@@ -34,6 +34,7 @@ export const BLOCK_CONFIGS = {
   spriteGallery: { type: "spriteGallery", propSchema: { data: { default: "" } }, content: "none" },
   pageLink: { type: "pageLink", propSchema: { data: { default: "" } }, content: "none" },
   pageGrid: { type: "pageGrid", propSchema: { data: { default: "" } }, content: "none" },
+  calendar: { type: "calendar", propSchema: { data: { default: "" } }, content: "none" },
 } as const;
 
 /** What each block is, for AI tools reading the fenced JSON. */
@@ -49,6 +50,7 @@ export const BLOCK_HELP: Record<CustomBlockType, string> = {
   spriteGallery: '스프라이트 도감(모듈별 GIF). {"layout":"list|grid","size":112,"bg":"dark|checker|light","items":[{"name":"","tag":"분류","tier":"시작|초반|중반|후반|유물","desc":"한 줄 설명","stats":[{"k":"무게","v":"28t"}],"lore":"배경 설정","tip":"운영 팁","note":"","gif":"GIF url","w":0,"h":0}]}',
   pageLink: '본문 안의 하위 페이지(또는 다른 페이지) 링크. 클릭하면 그 페이지로 이동. {"pageId":"페이지 id"}',
   pageGrid: '페이지 카드 격자(사이드바 순서). {"parent":"root"} = 워크스페이스 최상위 페이지, {"parent":"페이지 id"} = 그 페이지의 하위 페이지',
+  calendar: '월별 캘린더·일정. 시간은 tz(기본 Asia/Seoul) 기준 벽시계 값, UTC 변환 없음. {"tz":"Asia/Seoul","events":[{"title":"","date":"YYYY-MM-DD","endDate":"YYYY-MM-DD(선택, 여러 날)","allDay":true,"start":"HH:MM(시간 일정만)","end":"HH:MM","status":"confirmed(확정)|tentative(후보)","note":""}]}',
   recipe: '제작 레시피. {"recipes":[{"station":"","inputs":[{"name":"","qty":1}],"output":{"name":"","qty":1},"time":""}]}',
 };
 
