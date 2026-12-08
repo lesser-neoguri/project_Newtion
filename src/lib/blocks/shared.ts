@@ -13,7 +13,7 @@
  */
 
 export const CUSTOM_BLOCK_TYPES = [
-  "callout", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery",
+  "callout", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery", "pageLink",
 ] as const;
 export type CustomBlockType = (typeof CUSTOM_BLOCK_TYPES)[number];
 
@@ -32,6 +32,7 @@ export const BLOCK_CONFIGS = {
   dropTable: { type: "dropTable", propSchema: { data: { default: "" } }, content: "none" },
   recipe: { type: "recipe", propSchema: { data: { default: "" } }, content: "none" },
   spriteGallery: { type: "spriteGallery", propSchema: { data: { default: "" } }, content: "none" },
+  pageLink: { type: "pageLink", propSchema: { data: { default: "" } }, content: "none" },
 } as const;
 
 /** What each block is, for AI tools reading the fenced JSON. */
@@ -45,6 +46,7 @@ export const BLOCK_HELP: Record<CustomBlockType, string> = {
   curve: '밸런스 곡선. {"from":1,"to":50,"step":1,"xLabel":"레벨","series":[{"name":"","expr":"10*1.15^x","color":"#hex"}]}',
   dropTable: '드롭 테이블. {"rolls":1,"rows":[{"name":"","weight":10,"min":1,"max":1,"rarity":"common|uncommon|rare|epic|legendary"}]}',
   spriteGallery: '스프라이트 도감(모듈별 GIF). {"layout":"list|grid","size":112,"bg":"dark|checker|light","items":[{"name":"","tag":"분류","tier":"시작|초반|중반|후반|유물","desc":"한 줄 설명","stats":[{"k":"무게","v":"28t"}],"lore":"배경 설정","tip":"운영 팁","note":"","gif":"GIF url","w":0,"h":0}]}',
+  pageLink: '본문 안의 하위 페이지(또는 다른 페이지) 링크. 클릭하면 그 페이지로 이동. {"pageId":"페이지 id"}',
   recipe: '제작 레시피. {"recipes":[{"station":"","inputs":[{"name":"","qty":1}],"output":{"name":"","qty":1},"time":""}]}',
 };
 

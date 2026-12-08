@@ -8,6 +8,7 @@ import { PIXELCODE_DEFAULT, PixelCodeView } from "./pixel-code";
 import { PIXEL_DEFAULT, PixelArtView, PIXELART_PRESETS, SPRITE_DEFAULT, SpriteSheetView } from "./pixel-blocks";
 import { CURVE_DEFAULT, CurveView, DROP_DEFAULT, DropTableView } from "./data-blocks";
 import { GALLERY_DEFAULT, SpriteGalleryView } from "./sprite-gallery";
+import { PageLinkView } from "./page-link";
 import type { AnyEditor } from "./common";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -30,6 +31,7 @@ export const newtionSchema = BlockNoteSchema.create({
     dropTable: plain("dropTable", DropTableView)(),
     recipe: plain("recipe", RecipeView)(),
     spriteGallery: plain("spriteGallery", SpriteGalleryView)(),
+    pageLink: plain("pageLink", PageLinkView)(),
   } as any,
 });
 
@@ -65,7 +67,36 @@ function customItems(editor: AnyEditor): DefaultReactSuggestionItem[] {
   ];
 }
 
-export async function slashItems(editor: AnyEditor, query: string) {
+/** Subpages live in the body: "/페이지" makes a new child page right here, "/페이지 링크" points at an existing one. */
+export interface PageCtx { newSubpage?: () => Promise<string | null> }
+
+function pageItems(editor: AnyEditor, ctx: PageCtx): DefaultReactSuggestionItem[] {
+  const icon = (s: string) => <span className="text-base leading-none">{s}</span>;
+  const items: DefaultReactSuggestionItem[] = [];
+  if (ctx.newSubpage) {
+    const make = ctx.newSubpage;
+    items.push({
+      title: "페이지", subtext: "이 자리에 새 하위 페이지 만들기", group: "페이지", icon: icon("📄"),
+      aliases: ["page", "subpage", "하위", "하위페이지", "새 페이지", "문서"],
+      onItemClick: () => {
+        const placeholder = insertOrUpdateBlockForSlashMenu(editor, { type: "pageLink", props: { data: JSON.stringify({ pageId: "" }) } } as any);
+        void make().then((id) => {
+          const b = placeholder && editor.getBlock(placeholder.id);
+          if (!b) return;
+          if (id) editor.updateBlock(b.id, { props: { data: JSON.stringify({ pageId: id }) } });
+        });
+      },
+    });
+  }
+  items.push({
+    title: "페이지 링크", subtext: "이미 있는 페이지를 본문에 걸기", group: "페이지", icon: icon("🔗"),
+    aliases: ["link", "page link", "링크", "연결", "멘션"],
+    onItemClick: () => { insertOrUpdateBlockForSlashMenu(editor, { type: "pageLink", props: { data: JSON.stringify({ pageId: "" }) } } as any); },
+  });
+  return items;
+}
+
+export async function slashItems(editor: AnyEditor, query: string, ctx: PageCtx = {}) {
   const defaults = getDefaultReactSlashMenuItems(editor);
   const [callout, ...game] = customItems(editor);
   // Groups must stay contiguous: put the callout right after the last basic block.
@@ -73,6 +104,6 @@ export async function slashItems(editor: AnyEditor, query: string) {
   callout.group = basic;
   let at = -1;
   defaults.forEach((i, k) => { if (i.group === basic) at = k; });
-  const all = [...defaults.slice(0, at + 1), callout, ...defaults.slice(at + 1), ...game];
+  const all = [...defaults.slice(0, at + 1), callout, ...pageItems(editor, ctx), ...defaults.slice(at + 1), ...game];
   return filterSuggestionItems(all, query);
 }

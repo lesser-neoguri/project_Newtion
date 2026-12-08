@@ -25,7 +25,7 @@ import { ko } from "@blocknote/core/locales";
 import type { BlockNoteEditor, PartialBlock } from "@blocknote/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SupabaseYProvider, fromB64, toB64 } from "@/lib/yjs-supabase";
-import { uploadFile } from "@/lib/api";
+import { createPage, uploadFile } from "@/lib/api";
 import { selectionToAttachment, type SelectionAttachment } from "@/lib/selection";
 import type { Profile } from "@/lib/types";
 
@@ -178,7 +178,7 @@ function TextToolbar({ children }: { children: React.ReactNode }) {
   if (OWN_BLOCKS.has(type)) return null;
   return <FormattingToolbar>{children}</FormattingToolbar>;
 }
-const OWN_BLOCKS = new Set(["cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery"]);
+const OWN_BLOCKS = new Set(["pageLink", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery"]);
 
 export type { BlockNoteEditor };
 export type { SelectionAttachment } from "@/lib/selection";
@@ -243,7 +243,17 @@ function EditorInner({
   const theme = useColorScheme();
   const coarse = useCoarsePointer();
   const fragment = doc.getXmlFragment("document-store");
-  const { members, role } = useWorkspace();
+  const { members, role, upsertPageLocal } = useWorkspace();
+  // "/페이지": a new child page placed where the cursor is (not on branches: the child would outlive the branch).
+  const pageCtx = useMemo(() => (editable && !branchId ? {
+    newSubpage: async () => {
+      try {
+        const p = await createPage(sb, { workspaceId, userId: me.id, parentId: pageId });
+        upsertPageLocal(p);
+        return p.id;
+      } catch { return null; }
+    },
+  } : {}), [editable, branchId, sb, workspaceId, me.id, pageId, upsertPageLocal]);
 
   // Comments on selected text: threads live in the same Y.Doc (map "threads"), so they sync live
   // and are saved with the page. Viewers can read threads but not write (they can't save the page).
@@ -466,7 +476,7 @@ function EditorInner({
       sideMenu={!coarse}
       className="min-h-[40vh] pb-32 md:-mx-[54px]"
     >
-      <SuggestionMenuController triggerCharacter="/" getItems={(q) => slashItems(editor, q)} />
+      <SuggestionMenuController triggerCharacter="/" getItems={(q) => slashItems(editor, q, pageCtx)} />
       {coarse ? (
         // Phones: always dock the toolbar above the keyboard instead of floating over the selection.
         <MobileFormattingToolbarController formattingToolbar={toolbar} />

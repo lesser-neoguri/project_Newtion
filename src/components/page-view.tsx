@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  ChevronRight, FileText, Gamepad2, History, ImageIcon, Link2, MessageSquare, MoreHorizontal, Plus, Smile, Star, Table2, Trash2,
+  ChevronRight, FileText, Gamepad2, History, ImageIcon, Link2, MessageSquare, MoreHorizontal, Smile, Star, Table2, Trash2,
   RotateCcw, LayoutTemplate,
 } from "lucide-react";
 import { useWorkspace } from "./workspace-context";
@@ -22,7 +22,7 @@ import { GameLinkDialog, GamePanel } from "./game-panel";
 import type { BlockNoteEditor } from "./editor";
 import { aiHub } from "@/lib/ai-hub";
 import { selectionToAttachment } from "@/lib/selection";
-import { createPage, deleteForever, setArchived } from "@/lib/api";
+import { deleteForever, setArchived } from "@/lib/api";
 import { COVERS, type DbSchema, type Page, type PageMeta, type PropValue, type PropOption } from "@/lib/types";
 
 const CollaborativeEditor = dynamic(() => import("./editor"), { ssr: false, loading: () => <Spinner /> });
@@ -399,7 +399,7 @@ export function PageView({ pageId }: { pageId: string }) {
                 />
                 )}
                 {page.kind === "doc" && !inBranch && (
-                  <SubPages pageId={pageId} childPages={childPages} canEdit={editable} />
+                  <SubPages editor={editor} childPages={childPages} canEdit={editable} />
                 )}
                 </div>
                 {tidy.reviewing && <TidyReview tidy={tidy} />}
@@ -491,33 +491,60 @@ function TitleArea({ value, editable, onChange }: { value: string; editable: boo
   );
 }
 
-function SubPages({ pageId, childPages, canEdit }: { pageId: string; childPages: PageMeta[]; canEdit: boolean }) {
-  const { sb, me, workspace, upsertPageLocal, ui } = useWorkspace();
-  const router = useRouter();
-  if (!childPages.length && !canEdit) return null;
+/** Page ids placed in the body with page-link blocks (live). */
+function useEmbeddedPages(editor: BlockNoteEditor | null) {
+  const [ids, setIds] = useState<Set<string> | null>(null);
+  useEffect(() => {
+    if (!editor) return;
+    const scan = () => {
+      const out = new Set<string>();
+      const walk = (blocks: { type: string; props?: { data?: string }; children?: unknown[] }[]) => blocks.forEach((b) => {
+        if (b.type === "pageLink") { try { const id = JSON.parse(b.props?.data || "{}").pageId; if (id) out.add(id); } catch {} }
+        if (b.children?.length) walk(b.children as never);
+      });
+      walk(editor.document as never);
+      setIds((prev) => (prev && prev.size === out.size && [...out].every((x) => prev.has(x)) ? prev : out));
+    };
+    scan();
+    return editor.onChange(scan);
+  }, [editor]);
+  return editor ? ids : null;
+}
+
+/** Subpages belong in the body. This only lists children that aren't placed there yet (older pages,
+ *  pages made from the sidebar), with a one-tap way to put them in. Hidden once everything is in the body. */
+function SubPages({ editor, childPages, canEdit }: { editor: BlockNoteEditor | null; childPages: PageMeta[]; canEdit: boolean }) {
+  const { workspace } = useWorkspace();
+  const embedded = useEmbeddedPages(editor);
+  if (!embedded) return null;
+  const loose = childPages.filter((c) => !embedded.has(c.id));
+  if (!loose.length) return null;
+  const place = (ids: string[]) => {
+    if (!editor) return;
+    const last = editor.document[editor.document.length - 1];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    editor.insertBlocks(ids.map((id) => ({ type: "pageLink", props: { data: JSON.stringify({ pageId: id }) } })) as any, last, "after");
+  };
   return (
-    <div className="mb-24 border-t border-line pt-4">
-      <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-muted">
-        하위 페이지
+    <div className="mb-24 mt-2 border-t border-line pt-3">
+      <div className="mb-1 flex items-center gap-2 text-xs text-muted">
+        본문에 없는 하위 페이지
         {canEdit && (
-          <>
-            <button className="flex items-center gap-1 rounded px-1.5 py-0.5 font-normal hover:bg-hover" onClick={async () => {
-              const p = await createPage(sb, { workspaceId: workspace.id, userId: me.id, parentId: pageId });
-              upsertPageLocal(p);
-              router.push(`/w/${workspace.id}/p/${p.id}`);
-            }}><Plus size={12} /> 페이지</button>
-            <button className="flex items-center gap-1 rounded px-1.5 py-0.5 font-normal hover:bg-hover" onClick={() => ui.setTemplatesOpen({ parentId: pageId })}>
-              <LayoutTemplate size={12} /> 템플릿
-            </button>
-          </>
+          <button className="rounded px-1.5 py-0.5 hover:bg-hover" onClick={() => place(loose.map((c) => c.id))}>모두 본문에 넣기</button>
         )}
       </div>
       <div className="grid gap-1 sm:grid-cols-2">
-        {childPages.map((c) => (
-          <Link key={c.id} href={`/w/${workspace.id}/p/${c.id}`} className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover">
-            {c.icon ?? (c.kind === "database" ? <Table2 size={16} className="text-muted" /> : <FileText size={16} className="text-muted" />)}
-            <span className="truncate underline decoration-line underline-offset-4">{c.title || "제목 없음"}</span>
-          </Link>
+        {loose.map((c) => (
+          <div key={c.id} className="group flex items-center gap-1 rounded-md hover:bg-hover">
+            <Link href={`/w/${workspace.id}/p/${c.id}`} className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5">
+              {c.icon ?? (c.kind === "database" ? <Table2 size={16} className="text-muted" /> : <FileText size={16} className="text-muted" />)}
+              <span className="truncate underline decoration-line underline-offset-4">{c.title || "제목 없음"}</span>
+            </Link>
+            {canEdit && (
+              <button className="shrink-0 px-2 text-xs text-muted opacity-100 hover:text-foreground md:opacity-0 md:group-hover:opacity-100"
+                onClick={() => place([c.id])}>본문에 넣기</button>
+            )}
+          </div>
         ))}
       </div>
     </div>
