@@ -13,7 +13,7 @@
  */
 
 export const CUSTOM_BLOCK_TYPES = [
-  "callout", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery", "pageLink", "pageGrid", "calendar", "mainCalendar", "sheet", "pdf", "voice",
+  "callout", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery", "pageLink", "pageGrid", "calendar", "mainCalendar", "sheet", "pdf", "voice", "ink",
 ] as const;
 export type CustomBlockType = (typeof CUSTOM_BLOCK_TYPES)[number];
 
@@ -39,6 +39,7 @@ export const BLOCK_CONFIGS = {
   sheet: { type: "sheet", propSchema: { data: { default: "" } }, content: "none" },
   pdf: { type: "pdf", propSchema: { data: { default: "" } }, content: "none" },
   voice: { type: "voice", propSchema: { data: { default: "" } }, content: "none" },
+  ink: { type: "ink", propSchema: { data: { default: "" } }, content: "none" },
 } as const;
 
 /** What each block is, for AI tools reading the fenced JSON. */
@@ -59,6 +60,7 @@ export const BLOCK_HELP: Record<CustomBlockType, string> = {
   sheet: '계산 표(엑셀형). 칸 값은 문자열, "="로 시작하면 수식(SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, IF, IFERROR, AND, OR, NOT, ROUND, ABS, CONCAT, LEN, UPPER, LOWER, TODAY; 연산 + - * / ^ & 비교). {"cols":4,"rows":4,"cells":{"A1":"항목","B2":"2","D2":"=B2*C2","D4":"=SUM(D2:D3)"}} — 열은 A~Z, 행은 1~500',
   pdf: 'PDF 파일(비공개 저장소, 워크스페이스 멤버만 열람). {"path":"<workspace_id>/<id>.pdf","name":"파일명","size":0} 또는 쪽 인용 {"path":"…","name":"…","page":3,"cite":true} — AI는 path를 새로 만들지 말 것(기존 블록의 path만 인용에 재사용)',
   voice: '비공개 음성 메모(녹음한 사람만 재생). {"path":"<owner id>/<id>.webm","owner":"user id","name":"","size":0,"seconds":0,"mime":"audio/webm"} — AI는 새로 만들거나 바꾸지 말 것',
+  ink: '손글씨 필기(페이지 독자 모두 보임, 편집자만 쓰기). 좌표는 가로 1000 기준 정수 "x y x y …". {"h":500,"strokes":[{"id":"","c":"#hex","w":2,"p":"10 20 30 40"}]} — AI는 새로 만들거나 바꾸지 말 것',
   recipe: '제작 레시피. {"recipes":[{"station":"","inputs":[{"name":"","qty":1}],"output":{"name":"","qty":1},"time":""}]}',
 };
 

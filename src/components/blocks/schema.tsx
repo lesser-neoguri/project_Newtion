@@ -14,6 +14,7 @@ import { MainCalendarView } from "./main-calendar";
 import { SHEET_DEFAULT, SheetView } from "./sheet";
 import { PdfView } from "./pdf";
 import { VoiceView } from "./voice";
+import { InkView } from "./ink";
 import type { AnyEditor } from "./common";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -43,6 +44,7 @@ export const newtionSchema = BlockNoteSchema.create({
     sheet: plain("sheet", SheetView)(),
     pdf: plain("pdf", PdfView)(),
     voice: plain("voice", VoiceView)(),
+    ink: plain("ink", InkView)(),
   } as any,
 });
 
@@ -70,6 +72,7 @@ function customItems(editor: AnyEditor): DefaultReactSuggestionItem[] {
     item("계산 표", "엑셀처럼 칸에 =SUM(A1:A3) 같은 수식 (엑셀 범위 붙여넣기)", "🧮", ["sheet", "spreadsheet", "excel", "formula", "엑셀", "수식", "계산", "표계산", "합계", "sum"], add("sheet"), "기본 블록"),
     item("PDF", "PDF를 올리고 문서 옆에 나란히 보기 (워크스페이스 멤버만)", "📄", ["pdf", "피디에프", "문서", "파일", "논문", "file"], add("pdf"), "기본 블록"),
     item("음성", "녹음하거나 음성 파일 올리기 (나만 들을 수 있음)", "🎙️", ["voice", "audio", "record", "녹음", "음성", "메모", "마이크"], add("voice"), "기본 블록"),
+    item("필기", "펜슬·손가락으로 손글씨 (페이지를 볼 수 있는 사람 모두에게 보임)", "✍️", ["필기", "손글씨", "펜", "펜슬", "그리기", "메모", "ink", "handwriting", "draw", "pencil", "sketch"], add("ink"), "기본 블록"),
     item("가로 스크롤 카드", "옆으로 넘기는 카드 묶음 (아이템·바이옴·NPC)", "🃏", ["cards", "carousel", "가로", "스크롤", "갤러리"], add("cards")),
     item("연대표", "세계관 역사·개발 일정 타임라인", "🕰️", ["timeline", "타임라인", "연표", "역사", "일정"], add("timeline")),
     item("픽셀 코드", "JS로 픽셀을 그리고 움직이는 놀이터", "👾", ["pixel", "code", "canvas", "코드", "프로토타입", "놀이터"], add("pixelCode")),
@@ -161,7 +164,7 @@ function pageItems(editor: AnyEditor, ctx: PageCtx): DefaultReactSuggestionItem[
 
 export async function slashItems(editor: AnyEditor, query: string, ctx: PageCtx = {}) {
   const defaults = getDefaultReactSlashMenuItems(editor);
-  const [callout, calendar, sheet, pdf, voice, ...game] = customItems(editor);
+  const [callout, calendar, sheet, pdf, voice, ink, ...game] = customItems(editor);
   // Groups must stay contiguous: put the callout right after the last basic block.
   const basic = (defaults.find((i) => (i as { key?: string }).key === "paragraph") ?? defaults[0])?.group;
   callout.group = basic;
@@ -169,10 +172,11 @@ export async function slashItems(editor: AnyEditor, query: string, ctx: PageCtx 
   sheet.group = basic;
   pdf.group = basic;
   voice.group = basic;
+  ink.group = basic;
   const mainCal = mainCalendarItem(editor, ctx);
   mainCal.forEach((i) => { i.group = basic; });
   let at = -1;
   defaults.forEach((i, k) => { if (i.group === basic) at = k; });
-  const all = [...defaults.slice(0, at + 1), callout, ...mainCal, calendar, sheet, pdf, voice, ...pageItems(editor, ctx), ...defaults.slice(at + 1), ...(ctx.game ? game : [])];
+  const all = [...defaults.slice(0, at + 1), callout, ...mainCal, calendar, sheet, pdf, voice, ink, ...pageItems(editor, ctx), ...defaults.slice(at + 1), ...(ctx.game ? game : [])];
   return filterSuggestionItems(all, query);
 }
