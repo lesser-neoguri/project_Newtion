@@ -252,7 +252,7 @@ export function PageView({ pageId }: { pageId: string }) {
             <Star size={16} className={favorites.has(pageId) ? "fill-yellow-400 text-yellow-400" : ""} />
           </button>
           <div className="relative">
-            <button onClick={() => setMenu(true)} className="rounded p-1.5 hover:bg-hover"><MoreHorizontal size={16} /></button>
+            <button onClick={() => setMenu(true)} aria-label="페이지 메뉴" className="rounded p-1.5 hover:bg-hover"><MoreHorizontal size={16} /></button>
             <Popover open={menu} onClose={() => setMenu(false)} align="right">
               <MenuItem onClick={() => { void navigator.clipboard.writeText(window.location.href); setMenu(false); }}>
                 <Link2 size={14} /> 링크 복사
@@ -260,11 +260,6 @@ export function PageView({ pageId }: { pageId: string }) {
               {page.kind !== "database" && (
                 <MenuItem onClick={() => { setMenu(false); setShowComments(false); setShowVersions(true); }}>
                   <History size={14} /> 버전 맵
-                </MenuItem>
-              )}
-              {editable && !inBranch && page.kind !== "database" && !page.game_id && (
-                <MenuItem onClick={() => { setMenu(false); setLinkingGame(true); }}>
-                  <Gamepad2 size={14} /> 게임 붙이기 (웹 빌드)
                 </MenuItem>
               )}
               {canEdit && page.kind === "doc" && (
@@ -281,6 +276,17 @@ export function PageView({ pageId }: { pageId: string }) {
                 }}>
                   <Trash2 size={14} /> 휴지통으로 이동
                 </MenuItem>
+              )}
+              {/* Game builds are a niche tool: not in the default menu. Workspace owners (관리자) can still
+                  attach one; pages that already have a game keep their game button and panel for everyone. */}
+              {ws.role === "owner" && editable && !inBranch && page.kind !== "database" && !page.game_id && (
+                <>
+                  <div className="my-1 border-t border-line" />
+                  <div className="px-2 pb-0.5 pt-1 text-[11px] text-muted">관리자 도구</div>
+                  <MenuItem onClick={() => { setMenu(false); setLinkingGame(true); }}>
+                    <Gamepad2 size={14} /> 게임 붙이기 (웹 빌드)
+                  </MenuItem>
+                </>
               )}
             </Popover>
           </div>
