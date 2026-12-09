@@ -11,6 +11,7 @@ import { GALLERY_DEFAULT, SpriteGalleryView } from "./sprite-gallery";
 import { PageGridView, PageLinkView } from "./page-link";
 import { CALENDAR_DEFAULT, CalendarView } from "./calendar";
 import { MainCalendarView } from "./main-calendar";
+import { SHEET_DEFAULT, SheetView } from "./sheet";
 import type { AnyEditor } from "./common";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -37,6 +38,7 @@ export const newtionSchema = BlockNoteSchema.create({
     pageGrid: plain("pageGrid", PageGridView)(),
     calendar: plain("calendar", CalendarView)(),
     mainCalendar: plain("mainCalendar", MainCalendarView)(),
+    sheet: plain("sheet", SheetView)(),
   } as any,
 });
 
@@ -45,6 +47,7 @@ const GROUP = "게임 개발";
 const STARTERS: Record<string, object> = {
   cards: CARDS_DEFAULT, timeline: TIMELINE_DEFAULT, pixelCode: PIXELCODE_DEFAULT, spriteSheet: SPRITE_DEFAULT,
   pixelArt: PIXEL_DEFAULT, calendar: CALENDAR_DEFAULT, curve: CURVE_DEFAULT, dropTable: DROP_DEFAULT, recipe: RECIPE_DEFAULT, spriteGallery: GALLERY_DEFAULT,
+  sheet: SHEET_DEFAULT,
 };
 
 function customItems(editor: AnyEditor): DefaultReactSuggestionItem[] {
@@ -60,6 +63,7 @@ function customItems(editor: AnyEditor): DefaultReactSuggestionItem[] {
   return [
     item("콜아웃", "강조 상자 (아이콘·색)", "💡", ["callout", "강조", "박스", "note", "팁"], add("callout"), "기본 블록"),
     item("캘린더", "이 페이지 전용 달력 (확정·후보, 종일·시간, 동기화 없음)", "📅", ["calendar", "달력", "캘린더", "일정", "스케줄", "schedule", "약속"], add("calendar"), "기본 블록"),
+    item("계산 표", "엑셀처럼 칸에 =SUM(A1:A3) 같은 수식 (엑셀 범위 붙여넣기)", "🧮", ["sheet", "spreadsheet", "excel", "formula", "엑셀", "수식", "계산", "표계산", "합계", "sum"], add("sheet"), "기본 블록"),
     item("가로 스크롤 카드", "옆으로 넘기는 카드 묶음 (아이템·바이옴·NPC)", "🃏", ["cards", "carousel", "가로", "스크롤", "갤러리"], add("cards")),
     item("연대표", "세계관 역사·개발 일정 타임라인", "🕰️", ["timeline", "타임라인", "연표", "역사", "일정"], add("timeline")),
     item("픽셀 코드", "JS로 픽셀을 그리고 움직이는 놀이터", "👾", ["pixel", "code", "canvas", "코드", "프로토타입", "놀이터"], add("pixelCode")),
@@ -151,15 +155,16 @@ function pageItems(editor: AnyEditor, ctx: PageCtx): DefaultReactSuggestionItem[
 
 export async function slashItems(editor: AnyEditor, query: string, ctx: PageCtx = {}) {
   const defaults = getDefaultReactSlashMenuItems(editor);
-  const [callout, calendar, ...game] = customItems(editor);
+  const [callout, calendar, sheet, ...game] = customItems(editor);
   // Groups must stay contiguous: put the callout right after the last basic block.
   const basic = (defaults.find((i) => (i as { key?: string }).key === "paragraph") ?? defaults[0])?.group;
   callout.group = basic;
   calendar.group = basic;
+  sheet.group = basic;
   const mainCal = mainCalendarItem(editor, ctx);
   mainCal.forEach((i) => { i.group = basic; });
   let at = -1;
   defaults.forEach((i, k) => { if (i.group === basic) at = k; });
-  const all = [...defaults.slice(0, at + 1), callout, ...mainCal, calendar, ...pageItems(editor, ctx), ...defaults.slice(at + 1), ...(ctx.game ? game : [])];
+  const all = [...defaults.slice(0, at + 1), callout, ...mainCal, calendar, sheet, ...pageItems(editor, ctx), ...defaults.slice(at + 1), ...(ctx.game ? game : [])];
   return filterSuggestionItems(all, query);
 }
