@@ -409,3 +409,27 @@ select.nb-field { border-color: var(--border); padding: 1px 2px; }
   .nb-ws-move { opacity: 1; }
   .nb-ws-move button { width: 34px; height: 34px; }
 }
+
+/* Phones (iPhone web app): the page body never pans sideways. Anything wider than the screen —
+   tables and code — scrolls inside its own box instead, and an edge swipe there doesn't drag the page. */
+@media (max-width: 767px) {
+  html, body { overflow-x: hidden; }
+  .ws-root, .ws-root main { max-width: 100%; overflow-x: hidden; }
+  .page-scroller { overflow-x: hidden; overscroll-behavior-x: none; }
+  .page-scroller .bn-editor { max-width: 100%; overflow-wrap: anywhere; }
+  /* Tables keep readable columns and scroll horizontally inside their wrapper. */
+  .bn-editor [data-content-type="table"] { max-width: 100%; }
+  .bn-editor [data-content-type="table"] .tableWrapper {
+    max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
+  }
+  /* BlockNote ships `width: auto !important` / `min-width: auto !important` for tables, so these need !important too. */
+  .page-scroller .bn-editor [data-content-type="table"] table { table-layout: auto; width: max-content !important; min-width: 100%; }
+  .page-scroller .bn-editor [data-content-type="table"] :is(td, th) { min-width: 7rem !important; overflow-wrap: normal; }
+  /* Code keeps its lines and scrolls inside the block. */
+  .bn-block-content[data-content-type="codeBlock"] { max-width: 100%; }
+  .bn-block-content[data-content-type="codeBlock"] > pre {
+    max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
+  }
+  .bn-block-content[data-content-type="codeBlock"] > pre,
+  .bn-block-content[data-content-type="codeBlock"] > pre code { white-space: pre !important; overflow-wrap: normal; word-break: normal; }
+}

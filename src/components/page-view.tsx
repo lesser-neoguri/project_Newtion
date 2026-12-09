@@ -314,7 +314,7 @@ export function PageView({ pageId }: { pageId: string }) {
         {page.game_id && showGame && !isDesktop && (
           <GamePanel gameId={page.game_id} canEdit={mainEditable} variant="top" onClose={() => setShowGame(false)} onUnlink={() => void patch({ game_id: null })} />
         )}
-        <div ref={setScroller} className="scrollbar-thin flex-1 overflow-y-auto">
+        <div ref={setScroller} className="page-scroller scrollbar-thin flex-1 overflow-y-auto">
           {page.kind !== "database" && !tidy.reviewing && !previewVersion && <TocRail items={toc} scroller={scroller} />}
           {page.kind !== "database" && !tidy.reviewing && !previewVersion && !showVersions && <TocDock items={toc} scroller={scroller} />}
           {/* Cover */}
