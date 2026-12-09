@@ -535,8 +535,8 @@ export const TEMPLATES: Template[] = [
   { id: "assets", name: "에셋 트래커", description: "모델·애니·VFX·사운드 에셋의 요청부터 엔진 적용까지", category: "게임 개발", page: assets },
   { id: "playtest", name: "플레이테스트 피드백", description: "테스터 피드백을 수집하고 반영 여부를 추적", category: "게임 개발", page: playtest },
   { id: "patch", name: "패치 노트", description: "버전별 신규 기능·밸런스·버그 수정 기록", category: "게임 개발", page: patchNotes },
-  { id: "meeting", name: "회의록 · 데일리 스크럼", description: "팀원별 어제/오늘/블로커 공유와 액션 아이템", category: "게임 개발", page: meeting },
-  { id: "postmortem", name: "포스트모템", description: "프로젝트 종료 후 KPT 회고", category: "게임 개발", page: postmortem },
+  { id: "meeting", name: "회의록 · 데일리 스크럼", description: "팀원별 어제/오늘/블로커 공유와 액션 아이템", category: "기본", page: meeting },
+  { id: "postmortem", name: "포스트모템", description: "프로젝트 종료 후 KPT 회고", category: "기본", page: postmortem },
   { id: "blank", name: "빈 페이지", description: "아무것도 없는 문서에서 시작", category: "기본", page: { title: "", icon: "📄", kind: "doc", content: [] } },
   {
     id: "blank-db", name: "빈 데이터베이스", description: "표/보드 뷰를 가진 빈 데이터베이스", category: "기본",

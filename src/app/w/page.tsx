@@ -8,7 +8,7 @@ import { TEMPLATES } from "@/lib/templates";
 import { loadWorkspaceOrder, sortByOrder } from "@/lib/workspace-order";
 import type { Workspace } from "@/lib/types";
 
-const ICONS = ["🎮", "🕹️", "👾", "🐉", "🚀", "🏰", "🧩", "🎨"];
+const ICONS = ["📁", "🏠", "💼", "📚", "🗓️", "🚀", "🎨", "🎮"];
 
 function WorkspacePicker() {
   const sb = supabaseBrowser();
@@ -17,8 +17,8 @@ function WorkspacePicker() {
   const forceNew = params.get("new") === "1";
   const [list, setList] = useState<Workspace[] | null>(null);
   const [name, setName] = useState("");
-  const [icon, setIcon] = useState("🎮");
-  const [withStudio, setWithStudio] = useState(true);
+  const [icon, setIcon] = useState("📁");
+  const [withStudio, setWithStudio] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -44,9 +44,11 @@ function WorkspacePicker() {
     setBusy(true);
     setErr(null);
     try {
-      const { data: wsId, error } = await sb.rpc("create_workspace", { p_name: name.trim() || "내 게임 스튜디오", p_icon: icon });
+      const { data: wsId, error } = await sb.rpc("create_workspace", { p_name: name.trim() || "내 워크스페이스", p_icon: icon });
       if (error) throw error;
       if (withStudio) {
+        // Starting as a game studio is the owner's explicit choice to turn game tools on.
+        await sb.from("workspaces").update({ features: { game: true } }).eq("id", wsId);
         const { data: auth } = await sb.auth.getUser();
         const studio = TEMPLATES.find((t) => t.id === "studio")!;
         const root = await instantiateTemplate(sb, wsId as string, auth.user!.id, null, studio.page);
@@ -69,7 +71,7 @@ function WorkspacePicker() {
       <form onSubmit={create} className="w-full max-w-md space-y-4">
         <div>
           <h1 className="text-2xl font-bold">새 워크스페이스 만들기</h1>
-          <p className="mt-1 text-sm text-muted">팀이 함께 쓰는 공간입니다. 나중에 멤버를 초대할 수 있어요.</p>
+          <p className="mt-1 text-sm text-muted">문서·일정·작업을 모아 두는 공간이에요. 혼자 쓰거나 나중에 멤버를 초대할 수 있어요.</p>
         </div>
         <div className="flex gap-1">
           {ICONS.map((i) => (
@@ -77,13 +79,13 @@ function WorkspacePicker() {
               className={`rounded-md p-1.5 text-2xl ${icon === i ? "bg-hover ring-2 ring-accent" : "hover:bg-hover"}`}>{i}</button>
           ))}
         </div>
-        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 픽셀 드래곤 스튜디오"
+        <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 개인 노트, 팀 위키, 프로젝트 이름"
           className="w-full rounded-md border border-line bg-transparent px-3 py-2 outline-none focus:border-accent" />
         <label className="flex items-start gap-2 rounded-lg border border-line p-3 text-sm">
           <input type="checkbox" checked={withStudio} onChange={(e) => setWithStudio(e.target.checked)} className="mt-0.5" />
           <span>
-            <b>🎮 게임 개발 스튜디오 템플릿으로 시작</b>
-            <span className="block text-muted">기획서 · 스프린트 · 버그 · 캐릭터 · 레벨 · 에셋 · 플레이테스트 · 패치노트 페이지를 자동 생성합니다.</span>
+            <b>🎮 게임 개발용으로 시작 (선택)</b>
+            <span className="block text-muted">게임 개발 도구를 켜고 기획서 · 스프린트 · 버그 · 캐릭터 · 레벨 · 에셋 · 플레이테스트 · 패치노트 페이지를 만들어요.</span>
           </span>
         </label>
         {err && <p className="text-sm text-red-500">{err}</p>}
