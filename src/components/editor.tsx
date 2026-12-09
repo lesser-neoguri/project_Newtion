@@ -23,7 +23,7 @@ import { useWorkspace } from "./workspace-context";
 import { newtionSchema, slashItems } from "./blocks/schema";
 import { ShortcutHints } from "./shortcut-hints";
 import { ko } from "@blocknote/core/locales";
-import type { BlockNoteEditor, PartialBlock } from "@blocknote/core";
+import { BlockNoteEditor, type PartialBlock } from "@blocknote/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { SupabaseYProvider, fromB64, toB64 } from "@/lib/yjs-supabase";
 import { createPage, uploadFile } from "@/lib/api";
@@ -241,6 +241,103 @@ function useColorScheme() {
   return dark ? "dark" : "light";
 }
 
+/**
+ * Links: a tap/click on a link to another Newtion page opens that page (phones would otherwise just
+ * put the caret in the link). On phones, outside links open in a new tab. Selecting text still works.
+ */
+function useEditorLinks(editor: { domElement?: HTMLElement | null } | null, coarse: boolean) {
+  const router = useRouter();
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      const root = editor?.domElement;
+      if (!root) return;
+      if (e.button !== 0 || e.shiftKey || e.altKey) return;
+      // File attachment card → download it (the URL carries the real file name).
+      const card = (e.target as HTMLElement | null)?.closest?.(".bn-file-name-with-icon") as HTMLElement | null;
+      const fileBlock = card?.closest('.bn-block-content[data-content-type="file"]') as HTMLElement | null;
+      if (card && fileBlock && root.contains(card) && fileBlock.dataset.url) {
+        e.preventDefault();
+        e.stopPropagation();
+        const link = document.createElement("a");
+        link.href = fileBlock.dataset.url;
+        link.rel = "noopener";
+        link.target = "_blank";
+        link.click();
+        return;
+      }
+      const a = (e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!a || !root.contains(a)) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed) return; // the user is selecting text
+      let url: URL;
+      try { url = new URL(a.getAttribute("href") ?? "", window.location.href); } catch { return; }
+      const internal = url.origin === window.location.origin || /(^|\.)project-newtion\.vercel\.app$/.test(url.hostname);
+      if (internal && url.pathname.startsWith("/w/")) {
+        e.preventDefault();
+        e.stopPropagation();
+        (document.activeElement as HTMLElement | null)?.blur?.(); // close the phone keyboard
+        if (e.metaKey || e.ctrlKey) window.open(url.pathname + url.search + url.hash, "_blank");
+        else router.push(url.pathname + url.search + url.hash);
+      } else if (coarse && /^https?:$/.test(url.protocol)) {
+        e.preventDefault();
+        e.stopPropagation();
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        window.open(url.href, "_blank", "noopener");
+      }
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, [editor, router, coarse]);
+}
+
+const DICTIONARY = {
+  ...ko,
+  placeholders: { ...ko.placeholders, emptyDocument: "'/'를 입력해 명령어 사용", default: "'/'를 입력해 명령어 사용" },
+};
+
+/** True when the shared Y.Doc holds no text: no blocks, or only empty paragraphs (like isEmptyDoc). */
+function isEmptyFragment(node: Y.XmlFragment | Y.XmlElement): boolean {
+  return node.toArray().every((c) => {
+    if (c instanceof Y.XmlText) return c.length === 0;
+    if (c instanceof Y.XmlElement && ["blockGroup", "blockContainer", "paragraph"].includes(c.nodeName)) return isEmptyFragment(c);
+    return false;
+  });
+}
+
+/**
+ * A page saved as JSON only (made through the API / MCP: `content` set, `ydoc` null) gets its live
+ * document from the first editor who opens it. Until then, viewers see the saved JSON here: a
+ * separate, read-only editor with no Y.Doc, provider or saving, so nothing is written anywhere.
+ */
+function SavedContentView({ content, theme, coarse }: { content: unknown[]; theme: "light" | "dark"; coarse: boolean }) {
+  // Content the schema can't load (unknown block types…) leaves the page blank, as before, instead of crashing it.
+  const editor = useMemo(() => {
+    try {
+      return BlockNoteEditor.create({ schema: newtionSchema, dictionary: DICTIONARY, initialContent: content as PartialBlock[] });
+    } catch (e) {
+      console.warn("saved content could not be shown", e);
+      return null;
+    }
+    // Only the content the page was loaded with.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEditorLinks(editor, coarse);
+  if (!editor) return null;
+  return (
+    <div data-saved-content-view="">
+      <BlockNoteView
+        editor={editor}
+        editable={false}
+        theme={theme}
+        formattingToolbar={false}
+        slashMenu={false}
+        sideMenu={false}
+        className="min-h-[40vh] pb-32 md:-mx-[54px]"
+      />
+    </div>
+  );
+}
+
 function EditorInner({
   sb, pageId, workspaceId, initialContent, me, editable, onSaveState, onEditor, onAskAI, branchId, doc, provider,
 }: Props & { doc: Y.Doc; provider: SupabaseYProvider }) {
@@ -285,10 +382,7 @@ function EditorInner({
 
   const editor = useCreateBlockNote(
     withCollaboration({
-      dictionary: {
-        ...ko,
-        placeholders: { ...ko.placeholders, emptyDocument: "'/'를 입력해 명령어 사용", default: "'/'를 입력해 명령어 사용" },
-      },
+      dictionary: DICTIONARY,
       schema: newtionSchema,
       uploadFile: (file: File) => uploadFile(sb, workspaceId, file),
       extensions: [comments],
@@ -309,6 +403,7 @@ function EditorInner({
 
   // Seed a page that has JSON content (e.g. from a template) but an empty Yjs doc.
   // y-prosemirror creates one empty paragraph on mount, so check for "empty", not length 0.
+  // Only editors seed (it writes the shared doc); viewers get SavedContentView below instead.
   useEffect(() => {
     if (!editable || isEmptyDoc(initialContent)) return;
     provider.onSynced(() => {
@@ -318,6 +413,20 @@ function EditorInner({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider]);
+
+  // Viewers: while the live doc is empty but the page has saved JSON, show that JSON read-only.
+  // The live editor and provider keep syncing underneath and take over as soon as content arrives
+  // (an editor opened the page and seeded it).
+  const hasSaved = !isEmptyDoc(initialContent);
+  const [liveEmpty, setLiveEmpty] = useState(() => isEmptyFragment(fragment));
+  useEffect(() => {
+    if (editable || !hasSaved) return;
+    const check = () => setLiveEmpty(isEmptyFragment(fragment));
+    check();
+    fragment.observeDeep(check);
+    return () => fragment.unobserveDeep(check);
+  }, [fragment, editable, hasSaved]);
+  const showSaved = !editable && hasSaved && liveEmpty;
 
   // Persist: debounce local changes into pages.ydoc + pages.content
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -419,50 +528,7 @@ function EditorInner({
     };
   }, [coarse, editor]);
 
-  // Links: a tap/click on a link to another Newtion page opens that page (phones would otherwise just
-  // put the caret in the link). On phones, outside links open in a new tab. Selecting text still works.
-  const router = useRouter();
-  useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      const root = editor.domElement;
-      if (!root) return;
-      if (e.button !== 0 || e.shiftKey || e.altKey) return;
-      // File attachment card → download it (the URL carries the real file name).
-      const card = (e.target as HTMLElement | null)?.closest?.(".bn-file-name-with-icon") as HTMLElement | null;
-      const fileBlock = card?.closest('.bn-block-content[data-content-type="file"]') as HTMLElement | null;
-      if (card && fileBlock && root.contains(card) && fileBlock.dataset.url) {
-        e.preventDefault();
-        e.stopPropagation();
-        const link = document.createElement("a");
-        link.href = fileBlock.dataset.url;
-        link.rel = "noopener";
-        link.target = "_blank";
-        link.click();
-        return;
-      }
-      const a = (e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-      if (!a || !root.contains(a)) return;
-      const sel = window.getSelection();
-      if (sel && !sel.isCollapsed) return; // the user is selecting text
-      let url: URL;
-      try { url = new URL(a.getAttribute("href") ?? "", window.location.href); } catch { return; }
-      const internal = url.origin === window.location.origin || /(^|\.)project-newtion\.vercel\.app$/.test(url.hostname);
-      if (internal && url.pathname.startsWith("/w/")) {
-        e.preventDefault();
-        e.stopPropagation();
-        (document.activeElement as HTMLElement | null)?.blur?.(); // close the phone keyboard
-        if (e.metaKey || e.ctrlKey) window.open(url.pathname + url.search + url.hash, "_blank");
-        else router.push(url.pathname + url.search + url.hash);
-      } else if (coarse && /^https?:$/.test(url.protocol)) {
-        e.preventDefault();
-        e.stopPropagation();
-        (document.activeElement as HTMLElement | null)?.blur?.();
-        window.open(url.href, "_blank", "noopener");
-      }
-    };
-    document.addEventListener("click", onClick, true);
-    return () => document.removeEventListener("click", onClick, true);
-  }, [editor, router, coarse]);
+  useEditorLinks(editor, coarse);
 
   const toolbar = useCallback(
     () => (
@@ -476,6 +542,8 @@ function EditorInner({
     ),
     [editable, onAskAI],
   );
+
+  if (showSaved) return <SavedContentView content={initialContent} theme={theme} coarse={coarse} />;
 
   return (
     <BlockNoteView
