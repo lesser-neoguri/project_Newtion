@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { Bot, MessageCircle, Paperclip, Send, Sparkles, Trash2, Wand2, X } from "lucide-react";
 import { ASK_PAGE_EVENT, usePageAiTools } from "@/lib/ai-hub";
-import { INSERT_REASON, answerToBlocks, canInsertAnswer } from "@/lib/ai-answer";
+import { INSERT_REASON, answerToBlocks } from "@/lib/ai-answer";
+import { useAnswerScope } from "@/lib/use-answer-scope";
 import { useWorkspace } from "./workspace-context";
 
 type Scope = "page" | "tree" | "workspace";
@@ -316,14 +317,15 @@ export function ChatWidget() {
 function AnswerInsert({ msg, onInserted }: { msg: Msg; onInserted: () => void }) {
   const { workspace } = useWorkspace();
   const tools = usePageAiTools();
-  const check = canInsertAnswer({
-    currentWorkspaceId: workspace.id, currentPageId: tools?.pageId ?? null, canEdit: !!tools?.canEdit,
-    sourceWorkspaceIds: msg.sourceWs ? [msg.sourceWs] : [],
+  const check = useAnswerScope({
+    workspaceId: workspace.id, pageId: tools?.pageId ?? null, canEdit: !!tools?.canEdit,
+    sourceWorkspaceIds: msg.sourceWs ? [msg.sourceWs] : [], enabled: !msg.inserted,
   });
   if (msg.inserted) return <div className="mt-1.5 text-[11px] text-muted" data-answer-inserted>본문에 넣었어요</div>;
+  if (check.ok === null) return <div className="mt-1.5 text-[11px] text-muted" data-answer-checking>이 페이지를 읽는 사람의 범위를 확인하는 중…</div>;
   if (!check.ok) {
     if (check.reason === "no-page") return null;
-    return <div className="mt-1.5 text-[11px] text-muted" data-answer-private>나에게만 보이는 미리보기 · {INSERT_REASON[check.reason]}</div>;
+    return <div className="mt-1.5 text-[11px] text-muted" data-answer-private={check.reason}>나에게만 보이는 미리보기 · {INSERT_REASON[check.reason]}</div>;
   }
   return (
     <button

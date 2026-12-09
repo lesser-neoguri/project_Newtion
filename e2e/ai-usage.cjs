@@ -95,6 +95,12 @@ async function login(b, email) {
     assert.equal(await panel.locator('[data-ai-feature="chat"] td').nth(1).innerText(), "2");
     assert.match(await panel.innerText(), /요율이 등록되지 않은 모델 호출 1건/);
     assert.equal(await m.locator("[data-ai-admin]").count(), 0);
+    const txt = await panel.innerText();
+    assert.match(txt, /추정 비용 \(USD\)/);
+    assert.match(await panel.locator("[data-ai-estimate-note]").innerText(), /추정치.*실제 청구액이 아니/);
+    const lim = await panel.locator("[data-ai-record-limit]").innerText();
+    assert.match(lim, /기록 한도.*시간당 300건.*호출이나 지출을 막지 않아요/);
+    assert.ok(!/상한/.test(txt), "must not call the record limit a cap");
   });
   const v = await login(b, "viewer@example.test");
   await check("뷰어(같은 워크스페이스)에게는 민수 사용량이 안 보임", async () => {
@@ -103,20 +109,41 @@ async function login(b, email) {
     assert.equal(await v.locator("[data-ai-admin]").count(), 0);
   });
 
+  // dot: 1 call of its own, before becoming admin
+  assert.ok([200, 204].includes((await rpc(dot.jwt, "record_ai_usage", { p_feature: "search-ai", p_model: "claude-opus-5-5", p_input: 100, p_output: 50 })).status));
   psql(`insert into public.app_admins(user_id) values ('${dot.id}')`);
   const d = await login(b, "dot@example.test");
-  await check("앱 관리자: 사용자·날짜별 합계만 (내용 없음)", async () => {
+  await check("앱 관리자 본인 집계: 관리자여도 '내 사용량'엔 자기 호출 1건만 (my_ai_usage도 자기 것만)", async () => {
     await d.goto(`${APP}/w/${dotWs.id}/settings`);
+    const panel = d.locator("[data-ai-usage]");
+    await panel.locator("[data-ai-calls]").waitFor({ timeout: 30000 });
+    assert.equal(await panel.locator("[data-ai-calls]").innerText(), "1");
+    assert.equal(await panel.locator('[data-ai-feature="search-ai"]').count(), 1);
+    assert.equal(await panel.locator('[data-ai-feature="tidy"]').count(), 0);
+    const mine = (await rpc(dot.jwt, "my_ai_usage", { p_days: 30 })).body;
+    assert.equal(mine.reduce((n, r) => n + Number(r.calls), 0), 1);
+  });
+  await check("앱 관리자 전체 집계: 사용자별 합계가 본인 집계와 분리돼 맞게 나옴 (민수 3·dot 1·외부인 1), 내용 없음", async () => {
     const admin = d.locator("[data-ai-admin]");
     await admin.waitFor({ timeout: 30000 });
+    assert.match(await admin.innerText(), /추정치.*300건 기록 한도/);
     await admin.getByRole("button", { name: "불러오기" }).click();
     await admin.locator("tbody tr").first().waitFor({ timeout: 15000 });
-    const text = await admin.innerText();
-    assert.match(text, /민수|minsu/i, text);
+    const calls = async (id) => (await admin.locator(`[data-ai-admin-row="${id}"]`).evaluateAll((rs) => rs.map((r) => Number(r.getAttribute("data-ai-admin-calls"))))).reduce((a, n) => a + n, 0);
+    assert.equal(await calls(minsu.id), 3);
+    assert.equal(await calls(dot.id), 1);
+    assert.equal(await calls(outsider.id), 1);
+    assert.equal(await d.locator("[data-ai-usage] [data-ai-calls]").innerText(), "1", "own panel unchanged by admin view");
     const r = await rpc(dot.jwt, "ai_usage_admin_summary", { p_days: 30 });
     assert.equal(r.status, 200);
     const keys = Object.keys(r.body[0]).sort().join(",");
     assert.ok(!/prompt|content|text|message/.test(keys), keys);
+  });
+  await check("일반 사용자(민수)는 관리자 집계 RPC 거부, 화면에도 관리자 영역 없음", async () => {
+    assert.equal((await rpc(minsu.jwt, "ai_usage_admin_summary", { p_days: 30 })).status, 403);
+    await m.reload();
+    await m.locator("[data-ai-usage] [data-ai-calls]").waitFor({ timeout: 30000 });
+    assert.equal(await m.locator("[data-ai-admin]").count(), 0);
   });
   psql("delete from public.app_admins");
   await check("관리자 해제 후 요약 RPC 다시 거부", async () => {

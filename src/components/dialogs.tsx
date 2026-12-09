@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { FileText, RotateCcw, Search, Sparkles, Table2, Trash2 } from "lucide-react";
 import { usePageAiTools } from "@/lib/ai-hub";
-import { INSERT_REASON, answerToBlocks, canInsertAnswer } from "@/lib/ai-answer";
+import { INSERT_REASON, answerToBlocks } from "@/lib/ai-answer";
+import { useAnswerScope } from "@/lib/use-answer-scope";
 import { useWorkspace } from "./workspace-context";
 import { Modal } from "./ui";
 import { TEMPLATES, type Template } from "@/lib/templates";
@@ -154,29 +155,17 @@ function SearchDialog() {
           </p>
         )}
         {ai?.error && <p className="mt-1 text-red-500">{ai.error}</p>}
-        {ai?.answer && (() => {
-          const check = canInsertAnswer({
-            currentWorkspaceId: workspace.id, currentPageId: tools?.pageId ?? null, canEdit: !!tools?.canEdit,
-            sourceWorkspaceIds: (ai.sources ?? []).map((x) => x.workspace_id),
-          });
-          return (
-            <div className="mt-2 rounded-md bg-hover p-2 text-sm" data-search-ai-answer>
-              <div className="whitespace-pre-wrap break-words">{ai.answer}</div>
-              {!!ai.sources?.length && <div className="mt-1 text-[11px] text-muted">근거: {ai.sources.map((x) => x.title).join(", ")}</div>}
-              <div className="mt-1 text-[11px]">
-                {ai.inserted ? <span className="text-muted" data-answer-inserted>현재 페이지에 넣었어요</span>
-                  : check.ok ? (
-                    <button data-answer-insert className="rounded border border-line bg-background px-2 py-0.5 hover:bg-background/70"
-                      onClick={() => { if (tools?.insertAnswer(answerToBlocks(ai.answer!, ai.q, (ai.sources ?? []).map((x) => x.title)))) setAi({ ...ai, inserted: true }); }}>
-                      현재 페이지에 넣기
-                    </button>
-                  ) : check.reason !== "no-page" && (
-                    <span className="text-muted" data-answer-private>나에게만 보이는 미리보기 · {INSERT_REASON[check.reason]}</span>
-                  )}
-              </div>
+        {ai?.answer && (
+          <div className="mt-2 rounded-md bg-hover p-2 text-sm" data-search-ai-answer>
+            <div className="whitespace-pre-wrap break-words">{ai.answer}</div>
+            {!!ai.sources?.length && <div className="mt-1 text-[11px] text-muted">근거: {ai.sources.map((x) => x.title).join(", ")}</div>}
+            <div className="mt-1 text-[11px]">
+              <SearchAnswerInsert workspaceId={workspace.id} pageId={tools?.pageId ?? null} canEdit={!!tools?.canEdit} sources={ai.sources ?? []}
+                inserted={!!ai.inserted}
+                onInsert={() => { if (tools?.insertAnswer(answerToBlocks(ai.answer!, ai.q, (ai.sources ?? []).map((x) => x.title)))) setAi({ ...ai, inserted: true }); }} />
             </div>
-          );
-        })()}
+          </div>
+        )}
       </div>
       <div className="max-h-96 overflow-y-auto p-2" data-search-results aria-busy={loading}>
         {!q && effectiveScope === "workspace" && <div className="px-2 py-1 text-xs text-muted">최근 페이지</div>}
@@ -371,4 +360,25 @@ function TrashDialog() {
       </div>
     </Modal>
   );
+}
+
+/** "현재 페이지에 넣기" only once it's proven that everyone who reads the page can read every source. */
+function SearchAnswerInsert({ workspaceId, pageId, canEdit, sources, inserted, onInsert }: {
+  workspaceId: string; pageId: string | null; canEdit: boolean; sources: { id: string; workspace_id: string }[]; inserted: boolean; onInsert: () => void;
+}) {
+  const check = useAnswerScope({
+    workspaceId, pageId, canEdit, enabled: !inserted,
+    sourceWorkspaceIds: [...new Set(sources.map((x) => x.workspace_id))], sourcePageIds: sources.map((x) => x.id),
+  });
+  if (inserted) return <span className="text-muted" data-answer-inserted>현재 페이지에 넣었어요</span>;
+  if (check.ok === null) return <span className="text-muted" data-answer-checking>이 페이지를 읽는 사람의 범위를 확인하는 중…</span>;
+  if (check.ok) {
+    return (
+      <button data-answer-insert className="rounded border border-line bg-background px-2 py-0.5 hover:bg-background/70" onClick={onInsert}>
+        현재 페이지에 넣기
+      </button>
+    );
+  }
+  if (check.reason === "no-page") return null;
+  return <span className="text-muted" data-answer-private={check.reason}>나에게만 보이는 미리보기 · {INSERT_REASON[check.reason]}</span>;
 }

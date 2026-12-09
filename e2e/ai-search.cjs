@@ -115,8 +115,10 @@ const SECRET_EVENT = "비밀치과예약";
     const ans = m.locator("[data-search-ai-answer]");
     await ans.waitFor({ timeout: 30000 });
     assert.match(await ans.innerText(), /공유 공간 잼/);
+    // 개인 노트의 뷰어는 Dot 공유 멤버가 아님 → 독자 범위가 달라 넣기 금지
+    await ans.locator('[data-answer-private="readers-differ"]').waitFor({ timeout: 15000 });
     assert.equal(await ans.locator("[data-answer-insert]").count(), 0);
-    assert.match(await ans.locator("[data-answer-private]").innerText(), /다른 워크스페이스/);
+    assert.match(await ans.locator("[data-answer-private]").innerText(), /근거 문서를 볼 수 없는 사람/);
     await m.keyboard.press("Escape");
   });
 
@@ -160,6 +162,7 @@ const SECRET_EVENT = "비밀치과예약";
     await v.locator("[data-search-ai-ask]").click();
     const ans = v.locator("[data-search-ai-answer]");
     await ans.waitFor({ timeout: 30000 });
+    await ans.locator('[data-answer-private="read-only"]').waitFor({ timeout: 15000 });
     assert.equal(await ans.locator("[data-answer-insert]").count(), 0);
     assert.match(await ans.locator("[data-answer-private]").innerText(), /편집할 권한/);
     assert.ok(!(await ans.innerText()).includes(SECRET_EVENT));
