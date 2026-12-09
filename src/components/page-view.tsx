@@ -20,6 +20,8 @@ import { VersionMap, type Commit } from "./version-map";
 import { BranchBanner, useBranching } from "./branching";
 import { TocButton, TocDock, TocRail, useToc } from "./toc";
 import { GameLinkDialog, GamePanel } from "./game-panel";
+import { PdfPanel } from "./pdf-panel";
+import { pdfHub, useOpenPdf } from "@/lib/pdf-hub";
 import type { BlockNoteEditor } from "./editor";
 import { aiHub } from "@/lib/ai-hub";
 import { selectionToAttachment } from "@/lib/selection";
@@ -47,6 +49,9 @@ export function PageView({ pageId }: { pageId: string }) {
   const [versionsReload, setVersionsReload] = useState(0);
   const [mapKey, setMapKey] = useState<string | null>(null);
   const [showGame, setShowGame] = useState(true);
+  const openPdf = useOpenPdf();
+  // A PDF belongs to the page it was opened from.
+  useEffect(() => () => pdfHub.close(), [pageId]);
   const [linkingGame, setLinkingGame] = useState(false);
   const isDesktop = useIsDesktop();
   const branchParam = useSearchParams().get("branch");
@@ -452,6 +457,7 @@ export function PageView({ pageId }: { pageId: string }) {
         </div>
         {editable && page.kind !== "database" && <TidyBar tidy={tidy} />}
       </div>
+      {openPdf && !showComments && !showVersions && <PdfPanel variant={isDesktop ? "side" : "sheet"} />}
       {page.game_id && showGame && isDesktop && !showComments && !showVersions && (
         <GamePanel gameId={page.game_id} canEdit={mainEditable} variant="side" onClose={() => setShowGame(false)} onUnlink={() => void patch({ game_id: null })} />
       )}
