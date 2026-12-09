@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, MapPin } from "lucide-react";
+import { ChevronLeft, ChevronRight, MapPin, Sparkles } from "lucide-react";
 import {
   CALENDAR_DEFAULT, addMonths, eventsOn, isDate, lastDay, monthGrid, normalizeCalendar, timeLabel, todayIn, validateEvent,
   type CalEvent, type CalendarData,
@@ -10,7 +10,8 @@ import {
   checkMapUrl, directionsUrl, openUrl, placeLabel, placeQuery, preferredProvider, previousPlaced, sanitizePlace, validatePlace,
   type MapProvider, type Place,
 } from "@/lib/map-links";
-import { toWritable } from "@/lib/main-calendar";
+import { insertMainEvent } from "@/lib/main-calendar-db";
+import { DUPLICATE_MSG, SCHEDULE_MAX_TEXT, sameEvent, type Proposal } from "@/lib/schedule-ai";
 import { useWorkspace } from "@/components/workspace-context";
 import { Btn, Shell, uid, useBlockData, type AnyBlock, type AnyEditor } from "./common";
 
@@ -53,6 +54,8 @@ export interface CalendarUIProps<E extends CalEvent> {
   footer?: ReactNode;
 }
 
+type AiItem = Proposal & { key: string; saved?: boolean };
+
 /** Month view + day list + event form, shared by the page calendar and the main calendar. */
 export function CalendarUI<E extends CalEvent>(p: CalendarUIProps<E>) {
   const { tz, events, editable } = p;
@@ -70,6 +73,14 @@ export function CalendarUI<E extends CalEvent>(p: CalendarUIProps<E>) {
   useEffect(() => { setProvider(preferredProvider(navigator.userAgent)); }, []);
   const providers: MapProvider[] = provider === "apple" ? ["apple", "google"] : ["google", "apple"];
   const canEdit = (e: E) => editable && (p.canEditEvent ? p.canEditEvent(e) : true);
+  const { workspace } = useWorkspace();
+  // AI suggestions: proposals only; each one goes through the normal form (time, calendar) and the confirm step.
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiText, setAiText] = useState("");
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiErr, setAiErr] = useState<string | null>(null);
+  const [aiList, setAiList] = useState<AiItem[]>([]);
+  const [fromAi, setFromAi] = useState<string | null>(null);
 
   const weeks = monthGrid(month);
   const [y, m] = month.split("-").map(Number);
@@ -83,7 +94,31 @@ export function CalendarUI<E extends CalEvent>(p: CalendarUIProps<E>) {
     setErr(null); setConfirming(null); setPicked(e.date); setBefore(e);
     setDraft({ ...e, place: { name: e.place?.name ?? "", address: e.place?.address ?? "", url: e.place?.url ?? "" }, target: "" });
   };
-  const close = () => { setDraft(null); setConfirming(null); };
+  const close = () => { setDraft(null); setConfirming(null); setFromAi(null); };
+
+  const askAi = async () => {
+    const text = aiText.trim();
+    if (!text || aiBusy) return;
+    setAiBusy(true); setAiErr(null);
+    try {
+      const r = await fetch("/api/schedule-ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, tz, workspaceId: workspace?.id }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) { setAiErr(j.error ?? "AI 제안을 받지 못했어요."); return; }
+      const list = (j.events ?? []) as Proposal[];
+      setAiList(list.map((x, i) => ({ ...x, key: `${Date.now()}-${i}` })));
+      if (!list.length) setAiErr("문장에서 일정을 찾지 못했어요. 날짜나 시간을 넣어 다시 적어 주세요.");
+    } catch {
+      setAiErr("AI 제안을 받지 못했어요. 연결을 확인해 주세요.");
+    } finally { setAiBusy(false); }
+  };
+  const pickAi = (x: AiItem) => {
+    setErr(null); setConfirming(null); setBefore(null); setFromAi(x.key);
+    setPicked(x.date); setMonth(x.date.slice(0, 7));
+    setDraft({
+      title: x.title, date: x.date, allDay: x.allDay, status: x.status, place: noPlace, target: p.targets[0]?.id ?? "",
+      ...(x.endDate ? { endDate: x.endDate } : {}), ...(x.allDay ? {} : { start: x.start, end: x.end }), ...(x.note ? { note: x.note } : {}),
+    });
+  };
   const urlProblem = draft?.place.url.trim() ? (() => { const c = checkMapUrl(draft.place.url); return c.ok ? null : c.reason; })() : null;
 
   /** Step 1: check the form and show what will be saved. */
@@ -117,6 +152,7 @@ export function CalendarUI<E extends CalEvent>(p: CalendarUIProps<E>) {
     const failed = await p.onSave(confirming, before, before ? "" : draft.target);
     setBusy(false);
     if (failed) { setErr(failed); setConfirming(null); return; }
+    if (fromAi) setAiList((l) => l.map((x) => (x.key === fromAi ? { ...x, saved: true } : x)));
     setPicked(confirming.date);
     setMonth(confirming.date.slice(0, 7));
     close();
@@ -143,7 +179,12 @@ export function CalendarUI<E extends CalEvent>(p: CalendarUIProps<E>) {
         <span className="nb-cal-month">{y}년 {m}월</span>
         <Btn title="다음 달" onClick={() => setMonth(addMonths(month, 1))}><ChevronRight size={14} /></Btn>
         <Btn onClick={() => { setMonth(today.slice(0, 7)); setPicked(today); }}>오늘</Btn>
-        {editable && <span className="ml-auto"><Btn onClick={() => openNew(picked ?? today)}>+ 일정</Btn></span>}
+        {editable && <span className="ml-auto flex gap-1">
+          <Btn title="문장으로 적으면 AI가 일정을 제안해요. 저장 전에 시간과 캘린더를 확인해요." active={aiOpen} onClick={() => setAiOpen((v) => !v)}>
+            <span data-ai-schedule className="inline-flex items-center gap-1"><Sparkles size={12} /> AI로 추가</span>
+          </Btn>
+          <Btn onClick={() => openNew(picked ?? today)}>+ 일정</Btn>
+        </span>}
       </div>
 
       <div className="nb-cal-grid" role="grid" aria-label={`${y}년 ${m}월`}>
@@ -171,6 +212,29 @@ export function CalendarUI<E extends CalEvent>(p: CalendarUIProps<E>) {
           );
         })}
       </div>
+
+      {editable && aiOpen && !draft && (
+        <section className="nb-cal-panel nb-cal-ai" aria-label="AI 일정 제안" data-ai-schedule-panel>
+          <textarea className="nb-field" rows={2} maxLength={SCHEDULE_MAX_TEXT} aria-label="AI에게 일정 설명"
+            placeholder="예: 다음 주 화요일 오후 3시~4시 합성 회의, 금요일 저녁 7시 모임 (후보)"
+            value={aiText} onChange={(e) => setAiText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void askAi(); }} />
+          <div className="nb-cal-form-row">
+            <Btn active disabled={aiBusy || !aiText.trim()} onClick={() => void askAi()}><span data-ai-schedule-ask>{aiBusy ? "제안 받는 중…" : "제안 받기"}</span></Btn>
+            <Btn onClick={() => { setAiOpen(false); setAiErr(null); }}>닫기</Btn>
+          </div>
+          <p className="nb-cal-hint">적은 문장과 오늘 날짜·시간대({tz})만 AI(Anthropic)에 보내요. 기존 일정·페이지 내용은 보내지 않아요. 제안은 저장되지 않고, 시간과 저장할 캘린더를 확인한 뒤에만 추가돼요.</p>
+          {aiErr && <p className="nb-cal-err" role="alert">{aiErr}</p>}
+          {aiList.map((x) => (
+            <div key={x.key} className="nb-cal-ai-item" data-ai-proposal={x.title} data-ai-saved={x.saved ? "" : undefined}>
+              <span className={`nb-cal-badge ${x.status === "tentative" ? "nb-tent" : ""}`}>{x.status === "tentative" ? "후보" : "확정"}</span>
+              <span className="nb-cal-when">{fmtDate(x.date)}{x.endDate ? ` ~ ${fmtDate(x.endDate)}` : ""} · {x.allDay ? "종일" : `${timeLabel(x.start!)}${x.end ? ` – ${timeLabel(x.end)}` : ""}`}</span>
+              <span className="nb-cal-title">{x.title}</span>
+              <Btn disabled={!!x.saved} onClick={() => pickAi(x)}>{x.saved ? "추가됨" : "시간·캘린더 확인"}</Btn>
+            </div>
+          ))}
+        </section>
+      )}
 
       {picked && !draft && (
         <div className="nb-cal-panel">
@@ -214,6 +278,7 @@ export function CalendarUI<E extends CalEvent>(p: CalendarUIProps<E>) {
 
       {draft && editable && !confirming && (
         <div className="nb-cal-panel nb-cal-form">
+          {fromAi && <p className="nb-cal-hint" data-ai-draft>✨ AI 제안이에요. 날짜·시간과 저장할 캘린더를 확인해 주세요.</p>}
           <input className="nb-field" autoFocus placeholder="일정 제목" aria-label="일정 제목" value={draft.title}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })}
             onKeyDown={(e) => {
@@ -324,11 +389,12 @@ export function CalendarView({ block, editor }: { block: AnyBlock; editor: AnyEd
           // My own main calendar (owner-only RLS). Nothing is written into this page.
           const { data: cal, error } = await sb.rpc("ensure_main_calendar");
           if (error || !cal) return `메인 캘린더에 저장하지 못했어요: ${error?.message ?? "캘린더 없음"}`;
-          const { error: e2 } = await sb.from("calendar_events").insert({ calendar_id: cal, ...toWritable(e) });
-          if (e2) return `메인 캘린더에 저장하지 못했어요: ${e2.message}`;
+          const failed = await insertMainEvent(sb, cal as string, e);
+          if (failed) return failed === DUPLICATE_MSG ? `${failed} (내 메인 캘린더)` : `메인 캘린더에 ${failed}`;
           setNotice(`‘${e.title}’을(를) 내 메인 캘린더에 저장했어요. 메인 캘린더 블록에서 볼 수 있어요.`);
           return null;
         }
+        if (!before && data.events.some((x) => sameEvent(x, e))) return DUPLICATE_MSG;
         set((d) => {
           const cur = normalizeCalendar(d);
           const exists = cur.events.some((x) => x.id === e.id);

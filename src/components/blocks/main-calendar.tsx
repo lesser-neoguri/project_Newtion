@@ -8,6 +8,7 @@ import type { CalEvent } from "@/lib/calendar";
 import {
   fromRow, isReadOnly, parseRef, sourceTag, syncLabel, toWritable, type EventRow, type MainEvent,
 } from "@/lib/main-calendar";
+import { insertMainEvent } from "@/lib/main-calendar-db";
 import { CalendarUI } from "./calendar";
 import { Shell, useBlockData, type AnyBlock, type AnyEditor } from "./common";
 
@@ -105,10 +106,7 @@ export function MainCalendarView({ block, editor }: { block: AnyBlock; editor: A
 
   const onSave = async (e: CalEvent, before: MainEvent | null): Promise<string | null> => {
     setNotice(null);
-    if (!before) {
-      const { error } = await sb.from("calendar_events").insert({ calendar_id: ref, ...toWritable(e) });
-      return done(error ? `저장하지 못했어요: ${error.message}` : null);
-    }
+    if (!before) return done(await insertMainEvent(sb, ref, e));
     // Only if nobody changed it since we loaded it (another tab, another block, a later sync).
     const { data, error } = await sb.from("calendar_events").update(toWritable(e))
       .eq("id", before.id).eq("version", before.version).select("id");
