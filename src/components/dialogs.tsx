@@ -116,7 +116,7 @@ function SearchDialog() {
         ))}
         <span className="ml-auto hidden self-center text-[11px] text-muted md:inline">Tab: 범위 바꾸기</span>
       </div>
-      <div className="max-h-96 overflow-y-auto p-2" data-search-results>
+      <div className="max-h-96 overflow-y-auto p-2" data-search-results aria-busy={loading}>
         {!q && effectiveScope === "workspace" && <div className="px-2 py-1 text-xs text-muted">최근 페이지</div>}
         {!q && effectiveScope !== "workspace" && <div className="px-2 py-6 text-center text-sm text-muted">제목과 본문에서 찾을 단어를 입력하세요</div>}
         {q && loading && results.length === 0 && <div className="px-2 py-6 text-center text-sm text-muted">찾는 중…</div>}

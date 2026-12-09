@@ -43,8 +43,18 @@ const para = (text) => [{ id: "b" + Math.random().toString(36).slice(2, 8), type
 const WORD = "보리수열매";
 
 async function openSearch(p) {
-  await p.keyboard.press("Control+k");
-  await p.locator('input[aria-label="검색어"]').waitFor();
+  const input = p.locator('input[aria-label="검색어"]');
+  await p.locator("main, [data-sidebar], body").first().waitFor();
+  for (let i = 0; i < 20 && !(await input.isVisible()); i++) {
+    await p.keyboard.press("Control+k"); // retried until the page has hydrated
+    await input.waitFor({ timeout: 1500 }).catch(() => {});
+  }
+  await input.waitFor();
+}
+/** Wait until the query has finished (results replaced, not the recent-pages list). */
+async function settled(p) {
+  await p.waitForTimeout(50);
+  await p.locator('[data-search-results][aria-busy="false"]').waitFor({ timeout: 15000 });
 }
 const titles = async (p) => (await p.locator("[data-search-results] [data-result]").allInnerTexts()).map((t) => t.split("\n")[0].trim());
 
@@ -73,8 +83,7 @@ const titles = async (p) => (await p.locator("[data-search-results] [data-result
     await m.goto(`${APP}/w/${notes.id}`);
     await openSearch(m);
     await m.locator('input[aria-label="검색어"]').fill(WORD);
-    await m.locator("[data-search-results] [data-result]").first().waitFor({ timeout: 10000 });
-    await m.waitForTimeout(400);
+    await settled(m);
     const t = await titles(m);
     assert.deepEqual([...t].sort(), ["검색 손자(합성)", "검색 자식(합성)", `검색 형제 ${WORD}(합성)`].sort(), t.join("|"));
     assert.equal(t[0], `검색 형제 ${WORD}(합성)`);
@@ -103,7 +112,7 @@ const titles = async (p) => (await p.locator("[data-search-results] [data-result
     await m.getByRole("radio", { name: /이 페이지 아래/ }).click();
     await m.locator('input[aria-label="검색어"]').fill(WORD);
     await m.locator(`[data-result="${child.id}"]`).waitFor({ timeout: 10000 });
-    await m.waitForTimeout(400);
+    await settled(m);
     assert.deepEqual((await titles(m)).sort(), ["검색 손자(합성)", "검색 자식(합성)"]);
   });
   await check("Tab으로 범위 전환 (키보드)", async () => {
@@ -123,8 +132,7 @@ const titles = async (p) => (await p.locator("[data-search-results] [data-result
     await openSearch(o);
     await o.getByRole("radio", { name: "모든 워크스페이스" }).click();
     await o.locator('input[aria-label="검색어"]').fill(WORD);
-    await o.locator("[data-search-results] [data-result]").first().waitFor({ timeout: 10000 });
-    await o.waitForTimeout(400);
+    await settled(o);
     assert.deepEqual(await titles(o), ["외부인 비밀(합성)"]);
   });
   await check("외부인: RPC로 민수 워크스페이스·페이지를 지정해도 0건", async () => {
