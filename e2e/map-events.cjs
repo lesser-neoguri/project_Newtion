@@ -265,7 +265,7 @@ const enc = encodeURIComponent;
     const bodies = [];
     v.on("response", async (r) => { if (r.url().includes("/rest/v1/")) { try { bodies.push(await r.text()); } catch {} } });
     await open(v, memo);
-    await v.locator('[data-content-type="mainCalendar"] .nb-cal-lock').waitFor({ timeout: 10000 });
+    await v.locator('[data-content-type="mainCalendar"] .nb-cal-lock').first().waitFor({ timeout: 10000 });
     const text = await v.locator(".bn-editor").innerText();
     for (const s of ["합성 식당", "합성 사무실", "maps.app.goo.gl"]) {
       assert.ok(!text.includes(s), `screen shows ${s}`);
