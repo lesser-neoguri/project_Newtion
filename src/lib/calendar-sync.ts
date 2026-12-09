@@ -120,7 +120,7 @@ export function planGoogleSync(rows: SyncRow[], remote: GoogleEvent[], tz: strin
   for (const g of remote) {
     if (seen.has(g.id)) continue; // same event twice in one listing → once
     seen.add(g.id);
-    let local = byExt.get(g.id);
+    const local = byExt.get(g.id);
     if (!local) {
       // pushed earlier, but we never stored the Google id (crash after insert) → link, don't duplicate
       const nid = g.extendedProperties?.private?.newtionId;
