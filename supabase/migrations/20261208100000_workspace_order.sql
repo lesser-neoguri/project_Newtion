@@ -1,22 +1,24 @@
--- Per-user workspace order (sidebar workspace switcher). Additive only; safe to re-run.
--- Split out of feature/workspace-revamp 3df1187 (20261209000000_workspace_prefs.sql, part 2) so it
--- can ship without the game-mode feature flags. Each user sees and writes only their own rows, so
--- other members and owners can't see or change someone's ordering.
-create table if not exists public.user_workspace_prefs (
+-- Per-user workspace order (sidebar workspace switcher). Purely additive: creates one new table,
+-- its RLS policy and one RPC. It never drops, replaces or updates anything that already exists, and
+-- fails instead of touching anything if one of these objects is already there.
+-- Split out of feature/workspace-revamp 3df1187 (20261209000000_workspace_prefs.sql, part 2).
+-- Each user sees and writes only their own rows, and only for workspaces they belong to.
+create table public.user_workspace_prefs (
   user_id      uuid not null references auth.users (id) on delete cascade,
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   sort_order   double precision not null,
   primary key (user_id, workspace_id)
 );
 alter table public.user_workspace_prefs enable row level security;
-drop policy if exists "prefs: own rows" on public.user_workspace_prefs;
 create policy "prefs: own rows" on public.user_workspace_prefs
   for all to authenticated
   using (user_id = (select auth.uid()))
   with check (user_id = (select auth.uid()) and public.is_member(workspace_id));
+-- Signed-out clients have no use for this table (the project's default privileges would grant it).
+revoke all on table public.user_workspace_prefs from anon;
 
 -- Save my whole order at once (ids not in my memberships are ignored).
-create or replace function public.set_workspace_order(p_ids uuid[])
+create function public.set_workspace_order(p_ids uuid[])
 returns void
 language plpgsql security invoker set search_path = ''
 as $$
