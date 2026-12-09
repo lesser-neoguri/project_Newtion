@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { FileText, RotateCcw, Search, Table2, Trash2 } from "lucide-react";
 import { useWorkspace } from "./workspace-context";
 import { Modal } from "./ui";
 import { TEMPLATES, type Template } from "@/lib/templates";
 import { deleteForever, instantiateTemplate, setArchived } from "@/lib/api";
 import type { PageMeta } from "@/lib/types";
+import { makeSnippet, pageIdFromPath, type SearchHit, type SearchScope } from "@/lib/search";
 
 export function Dialogs() {
   return (
@@ -24,38 +25,64 @@ function PageIcon({ p }: { p: Pick<PageMeta, "icon" | "kind"> }) {
   return p.kind === "database" ? <Table2 size={16} className="text-muted" /> : <FileText size={16} className="text-muted" />;
 }
 
+type ResultItem = Pick<PageMeta, "id" | "workspace_id" | "kind" | "title" | "icon"> & {
+  workspace_name?: string; snippet?: string | null; match?: "title" | "content";
+};
+
 function SearchDialog() {
   const { sb, workspace, pages, ui } = useWorkspace();
   const router = useRouter();
+  const pathname = usePathname();
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<PageMeta[]>([]);
+  const [scope, setScope] = useState<SearchScope>("workspace");
+  const [results, setResults] = useState<ResultItem[]>([]);
+  const [loading, setLoading] = useState(false);
   const [sel, setSel] = useState(0);
+
+  // "이 페이지 아래" is offered when the search was opened on a page of this workspace.
+  const currentPage = useMemo(() => {
+    const id = pageIdFromPath(pathname);
+    return id ? pages.find((p) => p.id === id) ?? null : null;
+  }, [pathname, pages]);
+  const effectiveScope: SearchScope = scope === "page" && !currentPage ? "workspace" : scope;
 
   useEffect(() => {
     if (!ui.searchOpen) return;
     const term = q.trim();
     if (!term) {
-      setResults([...pages].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 10));
+      setLoading(false);
+      setResults(effectiveScope === "workspace"
+        ? [...pages].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 10)
+        : []);
       return;
     }
+    let stale = false;
+    setLoading(true);
     const t = setTimeout(async () => {
-      const safe = term.replace(/[%_\\]/g, (m) => "\\" + m);
-      const { data } = await sb
-        .from("pages")
-        .select("id, workspace_id, parent_id, kind, title, icon, position, archived_at, updated_at")
-        .eq("workspace_id", workspace.id)
-        .is("archived_at", null)
-        .ilike("title", `%${safe}%`)
-        .order("updated_at", { ascending: false })
-        .limit(20);
-      setResults((data ?? []) as PageMeta[]);
+      const { data } = await sb.rpc("search_pages", {
+        p_query: term.slice(0, 100),
+        p_workspace: effectiveScope === "workspace" ? workspace.id : null,
+        p_root: effectiveScope === "page" ? currentPage?.id ?? null : null,
+        p_limit: 30,
+      });
+      if (stale) return;
+      setResults(((data ?? []) as SearchHit[]).map((h) => ({ ...h, kind: h.kind as PageMeta["kind"] })));
       setSel(0);
-    }, 150);
-    return () => clearTimeout(t);
-  }, [q, ui.searchOpen, sb, workspace.id, pages]);
+      setLoading(false);
+    }, 180);
+    return () => { stale = true; clearTimeout(t); };
+  }, [q, ui.searchOpen, sb, workspace.id, pages, effectiveScope, currentPage]);
 
-  const close = () => { ui.setSearchOpen(false); setQ(""); };
-  const go = (p: PageMeta) => { close(); router.push(`/w/${workspace.id}/p/${p.id}`); };
+  const close = () => { ui.setSearchOpen(false); setQ(""); setScope("workspace"); };
+  const go = (p: ResultItem) => { close(); router.push(`/w/${p.workspace_id}/p/${p.id}`); };
+  const scopes: { id: SearchScope; label: string }[] = [
+    { id: "workspace", label: "이 워크스페이스" },
+    { id: "all", label: "모든 워크스페이스" },
+    ...(currentPage ? [{ id: "page" as const, label: `이 페이지 아래: ${currentPage.title || "제목 없음"}` }] : []),
+  ];
+  const placeholder = effectiveScope === "all" ? "내가 속한 모든 워크스페이스에서 검색…"
+    : effectiveScope === "page" ? `“${currentPage?.title || "제목 없음"}”와 하위 페이지에서 검색…`
+    : `${workspace.name}에서 검색…`;
 
   return (
     <Modal open={ui.searchOpen} onClose={close}>
@@ -64,27 +91,59 @@ function SearchDialog() {
         <input
           autoFocus
           value={q}
+          aria-label="검색어"
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(s + 1, results.length - 1)); }
             if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
-            if (e.key === "Enter" && results[sel]) go(results[sel]);
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && results[sel]) go(results[sel]);
+            if (e.key === "Tab" && !e.shiftKey && scopes.length > 1) {
+              e.preventDefault();
+              const i = scopes.findIndex((s) => s.id === effectiveScope);
+              setScope(scopes[(i + 1) % scopes.length].id);
+            }
           }}
-          placeholder={`${workspace.name}에서 검색…`}
-          className="flex-1 bg-transparent outline-none"
+          placeholder={placeholder}
+          className="min-w-0 flex-1 bg-transparent outline-none"
         />
       </div>
-      <div className="max-h-96 overflow-y-auto p-2">
-        {!q && <div className="px-2 py-1 text-xs text-muted">최근 페이지</div>}
-        {results.length === 0 && <div className="px-2 py-6 text-center text-sm text-muted">결과가 없습니다</div>}
-        {results.map((p, i) => (
-          <button key={p.id} onClick={() => go(p)} onMouseEnter={() => setSel(i)}
-            className={`flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm ${i === sel ? "bg-hover" : ""}`}>
-            <PageIcon p={p} />
-            <span className="truncate">{p.title || "제목 없음"}</span>
-            {p.kind === "row" && <span className="ml-auto text-xs text-muted">데이터베이스 항목</span>}
+      <div role="radiogroup" aria-label="검색 범위" className="flex flex-wrap gap-1 border-b border-line px-3 py-2">
+        {scopes.map((s) => (
+          <button key={s.id} role="radio" aria-checked={effectiveScope === s.id} onClick={() => setScope(s.id)}
+            className={`max-w-full truncate rounded-full border px-2.5 py-0.5 text-xs ${effectiveScope === s.id ? "border-accent bg-accent/10 text-foreground" : "border-line text-muted hover:bg-hover"}`}>
+            {s.label}
           </button>
         ))}
+        <span className="ml-auto hidden self-center text-[11px] text-muted md:inline">Tab: 범위 바꾸기</span>
+      </div>
+      <div className="max-h-96 overflow-y-auto p-2" data-search-results>
+        {!q && effectiveScope === "workspace" && <div className="px-2 py-1 text-xs text-muted">최근 페이지</div>}
+        {!q && effectiveScope !== "workspace" && <div className="px-2 py-6 text-center text-sm text-muted">제목과 본문에서 찾을 단어를 입력하세요</div>}
+        {q && loading && results.length === 0 && <div className="px-2 py-6 text-center text-sm text-muted">찾는 중…</div>}
+        {q && !loading && results.length === 0 && <div className="px-2 py-6 text-center text-sm text-muted">결과가 없습니다</div>}
+        {results.map((p, i) => {
+          const snip = p.match === "content" && p.snippet ? makeSnippet(p.snippet, q) : null;
+          return (
+            <button key={p.id} onClick={() => go(p)} onMouseEnter={() => setSel(i)} data-result={p.id}
+              className={`flex w-full items-start gap-2 rounded-md px-2 py-2 text-left text-sm ${i === sel ? "bg-hover" : ""}`}>
+              <span className="mt-0.5"><PageIcon p={p} /></span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span className="truncate">{p.title || "제목 없음"}</span>
+                  {p.kind === "row" && <span className="shrink-0 text-xs text-muted">데이터베이스 항목</span>}
+                  {effectiveScope === "all" && p.workspace_name && (
+                    <span className="ml-auto shrink-0 truncate text-xs text-muted" data-ws>{p.workspace_name}</span>
+                  )}
+                </span>
+                {snip && (
+                  <span className="mt-0.5 block truncate text-xs text-muted" data-snippet>
+                    {snip.before}<mark className="rounded bg-yellow-200/70 px-0.5 text-foreground dark:bg-yellow-500/30">{snip.hit}</mark>{snip.after}
+                  </span>
+                )}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </Modal>
   );
