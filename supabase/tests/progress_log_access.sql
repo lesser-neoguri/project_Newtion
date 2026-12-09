@@ -140,7 +140,7 @@ set local role anon;
 insert into results select 'anon: 기록 조회 거부', 'denied:42501', pg_temp.try('select 1 from public.row_progress');
 reset role;
 
--- ---------- assignee must be a workspace member (server-side, 20261212100000_progress_assignee_guard) ----------
+-- ---------- assignee must be a workspace member (server-side, 20261209080130_progress_assignee_guard) ----------
 select pg_temp.as_user(minsu) from t;
 insert into results select '담당자: 외부인 지정 거부', 'denied:23514',
   pg_temp.try(format('select public.set_row_property(%L, ''assignee'', to_jsonb(%L::text))', (select card from t), (select outsider from t)));
