@@ -29,6 +29,7 @@ import { SupabaseYProvider, fromB64, toB64 } from "@/lib/yjs-supabase";
 import { createPage, uploadFile } from "@/lib/api";
 import { selectionToAttachment, type SelectionAttachment } from "@/lib/selection";
 import type { Profile } from "@/lib/types";
+import { BLOCK_CONFIGS } from "@/lib/blocks/shared";
 
 interface Props {
   sb: SupabaseClient;
@@ -179,7 +180,9 @@ function TextToolbar({ children }: { children: React.ReactNode }) {
   if (OWN_BLOCKS.has(type)) return null;
   return <FormattingToolbar>{children}</FormattingToolbar>;
 }
-const OWN_BLOCKS = new Set(["pageLink", "pageGrid", "calendar", "mainCalendar", "cards", "timeline", "pixelCode", "spriteSheet", "pixelArt", "curve", "dropTable", "recipe", "spriteGallery"]);
+// Every Newtion block without text inside (sheet, PDF, voice, calendars…). Selecting one whole
+// (e.g. after a page's first load) must not float a text toolbar over its own buttons.
+const OWN_BLOCKS = new Set(Object.values(BLOCK_CONFIGS).filter((c) => c.content === "none").map((c) => c.type as string));
 
 export type { BlockNoteEditor };
 export type { SelectionAttachment } from "@/lib/selection";
