@@ -1,0 +1,239 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- plain Node script, run with `node` */
+/**
+ * Per-user workspace order, through the real sidebar menu. LOCAL Supabase stack + synthetic users only.
+ *
+ *   Fixture: e2e/reset-local.sh + e2e/seed-phase1.sql from feature/workspace-revamp (synthetic users/workspaces).
+ *   APP=http://localhost:3127 SB_URL=http://127.0.0.1:54321 SB_SERVICE=<local service key> node e2e/workspace-order.cjs
+ *
+ * Covers: Alt+↑/↓, drag, ↑/↓ buttons, reload keeps the order (server, not just this browser), another
+ * user's order is untouched, rows are private, pages are not modified, and the phone layout (tap buttons).
+ */
+const { chromium, devices } = require("playwright");
+const assert = require("node:assert/strict");
+
+const APP = process.env.APP || "http://localhost:3127";
+const SB = process.env.SB_URL || "http://127.0.0.1:54321";
+const SERVICE = process.env.SB_SERVICE;
+const PW = "Synthetic!2026";
+const SHOTS = process.env.SHOTS || null;
+if (!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(SB) || !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(APP)) {
+  throw new Error("refusing: APP and SB_URL must be local");
+}
+
+let passed = 0;
+const results = [];
+async function check(name, fn) {
+  try { await fn(); passed++; results.push(`ok   ${name}`); }
+  catch (e) { results.push(`FAIL ${name}: ${String(e.message).split("\n")[0].slice(0, 220)}`); }
+}
+async function rest(path, { token = SERVICE, method = "GET", body } = {}) {
+  const r = await fetch(`${SB}/rest/v1/${path}`, {
+    method,
+    headers: { apikey: SERVICE, Authorization: `Bearer ${token}`, "Content-Type": "application/json", Prefer: "return=representation" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const t = await r.text();
+  return t ? JSON.parse(t) : null;
+}
+async function userToken(email) {
+  const r = await fetch(`${SB}/auth/v1/token?grant_type=password`, {
+    method: "POST", headers: { apikey: SERVICE, "Content-Type": "application/json" }, body: JSON.stringify({ email, password: PW }),
+  });
+  return (await r.json()).access_token;
+}
+async function login(ctx, email) {
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => results.push(`pageerror ${e.message.slice(0, 160)}`));
+  await p.goto(`${APP}/login`);
+  await p.fill("input[type=email]", email);
+  await p.fill("input[type=password]", PW);
+  await p.click('button:has-text("로그인")');
+  await p.waitForURL(/\/w\/[0-9a-f-]{36}/, { timeout: 90000 });
+  await p.waitForSelector('button[aria-label="워크스페이스 전환"]:visible', { timeout: 60000 });
+  return p;
+}
+const opts = (p) => p.locator('[role="listbox"]:visible [role="option"]');
+async function openMenu(p) {
+  if (!(await p.locator('[role="listbox"]:visible').count())) await p.click('button[aria-label="워크스페이스 전환"]:visible');
+  await p.waitForSelector('[role="listbox"]:visible [role="option"]');
+}
+// workspace names only (each option is "<icon> <name>")
+const optNames = (p) => opts(p).evaluateAll((els) => els.map((el) => el.querySelectorAll("span")[1].textContent.trim()));
+async function names(p) {
+  await openMenu(p);
+  return optNames(p);
+}
+async function closeMenu(p) { await p.keyboard.press("Escape"); await p.mouse.click(5, 700).catch(() => {}); }
+async function reload(p) {
+  await p.reload();
+  await p.waitForSelector('button[aria-label="워크스페이스 전환"]:visible', { timeout: 60000 });
+}
+async function serverOrder(token) {
+  const rows = await rest("user_workspace_prefs?select=workspace_id,sort_order&order=sort_order", { token });
+  return rows.map((r) => r.workspace_id);
+}
+const pageSnapshot = async () => JSON.stringify(await rest("pages?select=id,title,content,updated_at&order=id"));
+
+(async () => {
+  assert.ok(SERVICE, "SB_SERVICE (local service key) is required");
+  const dotToken = await userToken("dot@example.test");
+  const minsuToken = await userToken("minsu@example.test");
+  // Dot needs two workspaces of their own order to compare (synthetic, local only).
+  await rest("rpc/create_workspace", { token: dotToken, method: "POST", body: { p_name: "Dot 두 번째(합성)", p_icon: "🗂️" } });
+  const wsAll = await rest("workspaces?select=id,name");
+  const byName = Object.fromEntries(wsAll.map((w) => [w.name, w.id]));
+  const pagesBefore = await pageSnapshot();
+
+  const browser = await chromium.launch();
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const dotCtx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+
+  // ---------- Dot saves an order first ----------
+  const d = await login(dotCtx, "dot@example.test");
+  let dotSaved;
+  await check("Dot: ↓ 버튼으로 내 순서 저장", async () => {
+    const start = await names(d);
+    assert.equal(start.length, 2);
+    await d.locator('[role="listbox"]:visible .nb-ws-row').first().hover();
+    await d.click(`[role="listbox"]:visible button[aria-label="${start[0]} 아래로 이동"]`);
+    await d.waitForTimeout(800);
+    dotSaved = await optNames(d);
+    assert.deepEqual(dotSaved, [start[1], start[0]]);
+    const srv = await serverOrder(dotToken);
+    assert.equal(srv.length, 2, "서버에 Dot 행 2개");
+    await closeMenu(d);
+  });
+  const dotRowsBefore = JSON.stringify(await rest("user_workspace_prefs?select=*&order=workspace_id", { token: dotToken }));
+
+  // ---------- Minsu (desktop) ----------
+  const p = await login(desk, "minsu@example.test");
+  let before;
+  await check("민수: 메뉴에 내 워크스페이스 4개, 안내 문구", async () => {
+    before = await names(p);
+    assert.equal(before.length, 4, before.join("|"));
+    assert.ok(await p.locator('[role="listbox"]:visible .nb-ws-hint-fine').isVisible(), "데스크톱 안내");
+  });
+  await check("민수: Alt+↓로 첫 항목을 두 번째로, 포커스가 따라감", async () => {
+    await opts(p).first().focus();
+    await p.keyboard.press("Alt+ArrowDown");
+    await p.waitForTimeout(800);
+    const after = await optNames(p);
+    assert.deepEqual(after.slice(0, 2), [before[1], before[0]]);
+    const focused = await p.evaluate(() => document.activeElement?.getAttribute("role") === "option" ? document.activeElement.querySelectorAll("span")[1].textContent.trim() : null);
+    assert.equal(focused, before[0]);
+    await closeMenu(p);
+  });
+  await check("민수: 새로고침 후 유지 + 서버 저장 순서와 일치", async () => {
+    await reload(p);
+    const now = await names(p);
+    assert.deepEqual(now.slice(0, 2), [before[1], before[0]]);
+    const srv = await serverOrder(minsuToken);
+    assert.deepEqual(srv, now.map((n) => byName[n]));
+    await closeMenu(p);
+  });
+  await check("민수: 마우스로 끌어서 마지막을 맨 위로, 새로고침 후 유지", async () => {
+    const start = await names(p);
+    await opts(p).nth(start.length - 1).dragTo(opts(p).nth(0));
+    await p.waitForTimeout(800);
+    assert.equal((await optNames(p))[0], start[start.length - 1]);
+    await closeMenu(p);
+    await reload(p);
+    assert.equal((await names(p))[0], start[start.length - 1]);
+    await closeMenu(p);
+  });
+  await check("민수: 공유 워크스페이스(Dot 공유)를 ↑ 버튼으로 맨 위로", async () => {
+    let cur = await names(p);
+    for (let guard = 0; cur[0] !== "Dot 공유(합성)" && guard < 5; guard++) {
+      await p.locator('[role="listbox"]:visible .nb-ws-row', { hasText: "Dot 공유(합성)" }).hover();
+      await p.click('[role="listbox"]:visible button[aria-label="Dot 공유(합성) 위로 이동"]');
+      await p.waitForTimeout(500);
+      cur = await optNames(p);
+    }
+    assert.equal(cur[0], "Dot 공유(합성)");
+    assert.ok(await p.locator('[role="listbox"]:visible button[aria-label="Dot 공유(합성) 위로 이동"]').isDisabled(), "맨 위에서는 ↑ 비활성");
+    await closeMenu(p);
+  });
+  await check("민수: 항목을 누르면 그 워크스페이스로 이동(기존 동작 유지)", async () => {
+    await openMenu(p);
+    await opts(p).filter({ hasText: "세 번째(합성)" }).click();
+    await p.waitForURL(new RegExp(`/w/${byName["세 번째(합성)"]}`));
+  });
+  await check("다른 사용자 불변: Dot 화면 순서·서버 행 그대로, 민수 행은 안 보임", async () => {
+    await reload(d);
+    assert.deepEqual(await names(d), dotSaved);
+    await closeMenu(d);
+    const nowRows = JSON.stringify(await rest("user_workspace_prefs?select=*&order=workspace_id", { token: dotToken }));
+    assert.equal(nowRows, dotRowsBefore);
+    const dotSees = await rest("user_workspace_prefs?select=user_id", { token: dotToken });
+    assert.ok(dotSees.every((r) => r.user_id !== JSON.parse(atob(minsuToken.split(".")[1])).sub));
+    const forged = await fetch(`${SB}/rest/v1/user_workspace_prefs?user_id=eq.${JSON.parse(atob(minsuToken.split(".")[1])).sub}`, {
+      method: "PATCH", headers: { apikey: SERVICE, Authorization: `Bearer ${dotToken}`, "Content-Type": "application/json", Prefer: "return=representation" },
+      body: JSON.stringify({ sort_order: 99 }),
+    });
+    assert.equal(JSON.stringify(await forged.json()), "[]", "Dot은 민수 순서를 못 바꿈");
+  });
+
+  // ---------- Phone ----------
+  const IPHONE = { ...devices["iPhone 13"] };
+  delete IPHONE.defaultBrowserType;
+  const phone = await browser.newContext(IPHONE);
+  const m = await phone.newPage();
+  m.on("pageerror", (e) => results.push(`pageerror(m) ${e.message.slice(0, 160)}`));
+  await m.goto(`${APP}/login`);
+  await m.fill("input[type=email]", "minsu@example.test");
+  await m.fill("input[type=password]", PW);
+  await m.tap('button:has-text("로그인")');
+  await m.waitForURL(/\/w\/[0-9a-f-]{36}/, { timeout: 90000 });
+  let mBefore;
+  await check("모바일: 메뉴 → 워크스페이스 전환 → 순서 버튼이 항상 보이고 누르기 쉬운 크기", async () => {
+    await m.tap('button[title="메뉴"]');
+    await m.waitForTimeout(400);
+    await m.tap('button[aria-label="워크스페이스 전환"]:visible');
+    await m.waitForSelector('[role="listbox"]:visible [role="option"]');
+    mBefore = await optNames(m);
+    const btn = m.locator(`[role="listbox"]:visible button[aria-label="${mBefore[0]} 아래로 이동"]`);
+    const st = await btn.evaluate((b) => ({ op: getComputedStyle(b.parentElement).opacity, w: b.getBoundingClientRect().width, h: b.getBoundingClientRect().height }));
+    assert.equal(st.op, "1", "터치 화면에서는 버튼이 늘 보임");
+    assert.ok(await m.locator('[role="listbox"]:visible .nb-ws-hint-touch').isVisible(), "터치용 안내");
+    assert.ok(st.w >= 32 && st.h >= 32, `버튼 크기 ${st.w}x${st.h}`);
+    const overflow = await m.evaluate(() => {
+      const lb = [...document.querySelectorAll('[role="listbox"]')].find((x) => x.offsetParent);
+      const r = lb.getBoundingClientRect();
+      return { right: r.right, vw: window.innerWidth, sw: lb.scrollWidth, cw: lb.clientWidth };
+    });
+    assert.ok(overflow.right <= overflow.vw && overflow.sw <= overflow.cw + 1, JSON.stringify(overflow));
+    if (SHOTS) await m.screenshot({ path: `${SHOTS}/ws-order-mobile.png` });
+  });
+  await check("모바일: ↓ 버튼 탭으로 이동, 새로고침 후 유지", async () => {
+    await m.tap(`[role="listbox"]:visible button[aria-label="${mBefore[0]} 아래로 이동"]`);
+    await m.waitForTimeout(800);
+    const after = await optNames(m);
+    assert.deepEqual(after.slice(0, 2), [mBefore[1], mBefore[0]]);
+    await m.reload();
+    await m.waitForSelector('button[title="메뉴"]', { timeout: 60000 });
+    await m.tap('button[title="메뉴"]');
+    await m.waitForTimeout(400);
+    await m.tap('button[aria-label="워크스페이스 전환"]:visible');
+    await m.waitForSelector('[role="listbox"]:visible [role="option"]');
+    assert.deepEqual((await optNames(m)).slice(0, 2), [mBefore[1], mBefore[0]]);
+  });
+  await check("데스크톱에서는 순서 버튼이 평소 숨겨져 있음(줄에 올리면 표시)", async () => {
+    await openMenu(p);
+    const op = await p.locator('[role="listbox"]:visible .nb-ws-move').first().evaluate((e) => getComputedStyle(e).opacity);
+    assert.equal(op, "0");
+    await closeMenu(p);
+  });
+  await check("기존 문서 변경 없음: 순서 조작 전후 기존 pages 내용·수정 시각 동일", async () => {
+    const now = JSON.parse(await pageSnapshot()), was = JSON.parse(pagesBefore);
+    // Opening a workspace for the first time creates its 홈 page (existing behaviour on main) — new rows only.
+    const added = now.filter((r) => !was.some((x) => x.id === r.id));
+    assert.ok(added.every((r) => r.title === "홈"), `예상 밖 새 행: ${added.map((r) => r.title).join(",")}`);
+    const changed = was.filter((r) => JSON.stringify(r) !== JSON.stringify(now.find((x) => x.id === r.id)));
+    assert.equal(changed.length, 0, changed.map((r) => r.title).join(", "));
+  });
+
+  await browser.close();
+  console.log(results.join("\n"));
+  console.log(`\n${passed}/${results.filter((r) => !r.startsWith("pageerror")).length} passed`);
+  process.exit(results.some((r) => r.startsWith("FAIL")) ? 1 : 0);
+})().catch((e) => { console.error(e); console.log(results.join("\n")); process.exit(1); });

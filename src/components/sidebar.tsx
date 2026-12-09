@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ChevronRight, ChevronsUpDown, FileText, Home, LayoutTemplate, LogOut, MoreHorizontal, Plus, Search,
+  ChevronDown, ChevronRight, ChevronsUpDown, ChevronUp, FileText, Home, LayoutTemplate, LogOut, MoreHorizontal, Plus, Search,
   Settings, Star, Table2, Trash2, PanelLeftClose, Check, MessageCircle,
 } from "lucide-react";
 import { useWorkspace } from "./workspace-context";
 import { useDm } from "./dm";
 import { Avatar, MenuItem, Popover } from "./ui";
 import { createPage, setArchived } from "@/lib/api";
+import { moveId } from "@/lib/workspace-order";
 import type { PageMeta } from "@/lib/types";
 
 const EXPANDED_KEY = "newtion:expanded";
@@ -37,7 +38,7 @@ function useExpanded() {
 export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
   const ws = useWorkspace();
   const dm = useDm();
-  const { sb, me, workspace, workspaces, pages, favorites, canEdit, online, ui } = ws;
+  const { sb, me, workspace, pages, favorites, canEdit, online, ui } = ws;
   const router = useRouter();
   const [wsMenu, setWsMenu] = useState(false);
   const { expanded, toggle } = useExpanded();
@@ -71,7 +72,7 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
     <aside className="flex h-full w-full shrink-0 flex-col border-r border-line bg-sidebar text-sm md:w-64">
       {/* Workspace switcher */}
       <div className="relative flex items-center gap-1 p-2">
-        <button onClick={() => setWsMenu((v) => !v)} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover">
+        <button onClick={() => setWsMenu((v) => !v)} aria-label="워크스페이스 전환" aria-expanded={wsMenu} className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 hover:bg-hover">
           <span className="text-lg">{workspace.icon}</span>
           <span className="truncate font-semibold">{workspace.name}</span>
           <ChevronsUpDown size={14} className="ml-auto shrink-0 text-muted" />
@@ -81,13 +82,7 @@ export function Sidebar({ onCollapse }: { onCollapse: () => void }) {
         </button>
         <Popover open={wsMenu} onClose={() => setWsMenu(false)} className="w-60">
           <div className="px-2 py-1 text-xs text-muted">{me.email}</div>
-          {workspaces.map((w) => (
-            <MenuItem key={w.id} onClick={() => { setWsMenu(false); router.push(`/w/${w.id}`); }}>
-              <span>{w.icon}</span>
-              <span className="truncate">{w.name}</span>
-              {w.id === workspace.id && <Check size={14} className="ml-auto" />}
-            </MenuItem>
-          ))}
+          <WorkspaceList onOpen={(id) => { setWsMenu(false); router.push(`/w/${id}`); }} />
           <div className="my-1 border-t border-line" />
           <MenuItem onClick={() => { setWsMenu(false); router.push("/w?new=1"); }}>
             <Plus size={14} /> 새 워크스페이스
@@ -292,6 +287,86 @@ function TreeItem({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * My workspaces in my own order. Mouse: drag a row. Keyboard: ↑/↓ moves focus, Alt+↑/↓ moves the
+ * focused workspace (saved per user), Enter opens it.
+ */
+function WorkspaceList({ onOpen }: { onOpen: (id: string) => void }) {
+  const { workspaces, workspace, reorderWorkspaces } = useWorkspace();
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const rows = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const ids = workspaces.map((w) => w.id);
+  const focus = (id: string | undefined) => { if (id) requestAnimationFrame(() => rows.current.get(id)?.focus()); };
+  // React moves the row's DOM node when the order changes, which drops focus — restore it after render.
+  const keepFocus = useRef<string | null>(null);
+  const order = ids.join(",");
+  useEffect(() => {
+    if (keepFocus.current) { rows.current.get(keepFocus.current)?.focus(); keepFocus.current = null; }
+  }, [order]);
+
+  const move = (id: string, delta: number) => {
+    const next = moveId(ids, id, delta);
+    if (next === ids) return;
+    keepFocus.current = id;
+    void reorderWorkspaces(next);
+    const w = workspaces.find((x) => x.id === id);
+    setAnnounce(`${w?.name ?? ""} ${next.indexOf(id) + 1}번째로 이동`);
+  };
+
+  return (
+    <div role="listbox" aria-label="워크스페이스 (Alt+화살표로 순서 변경)">
+      {workspaces.map((w, i) => (
+        <div key={w.id} role="presentation" className="nb-ws-row group flex items-center gap-0.5">
+        <button role="option" aria-selected={w.id === workspace.id}
+          ref={(el) => { if (el) rows.current.set(w.id, el); else rows.current.delete(w.id); }}
+          draggable
+          onDragStart={(e) => { setDragId(w.id); e.dataTransfer.effectAllowed = "move"; }}
+          onDragOver={(e) => { if (dragId && dragId !== w.id) e.preventDefault(); }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (!dragId || dragId === w.id) return;
+            const rest = ids.filter((x) => x !== dragId);
+            rest.splice(rest.indexOf(w.id) + (ids.indexOf(dragId) < i ? 1 : 0), 0, dragId);
+            void reorderWorkspaces(rest);
+            setDragId(null);
+          }}
+          onDragEnd={() => setDragId(null)}
+          onClick={() => onOpen(w.id)}
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+            e.preventDefault();
+            const d = e.key === "ArrowUp" ? -1 : 1;
+            if (e.altKey) move(w.id, d);
+            else focus(ids[i + d]);
+          }}
+          className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-hover focus:bg-hover focus:outline-none ${dragId === w.id ? "opacity-40" : ""}`}>
+          <span>{w.icon}</span>
+          <span className="truncate">{w.name}</span>
+          {w.id === workspace.id && <Check size={14} className="ml-auto shrink-0" />}
+        </button>
+        {workspaces.length > 1 && (
+          <span className="nb-ws-move flex shrink-0">
+            {/* Touch screens can't drag or press Alt: tap these. Keyboard users have Alt+↑/↓. */}
+            <button type="button" tabIndex={-1} aria-label={`${w.name} 위로 이동`} disabled={i === 0}
+              onClick={() => move(w.id, -1)}><ChevronUp size={14} /></button>
+            <button type="button" tabIndex={-1} aria-label={`${w.name} 아래로 이동`} disabled={i === workspaces.length - 1}
+              onClick={() => move(w.id, 1)}><ChevronDown size={14} /></button>
+          </span>
+        )}
+        </div>
+      ))}
+      {workspaces.length > 1 && (
+        <div className="px-2 pt-0.5 text-[11px] text-muted">
+          <span className="nb-ws-hint-fine">끌기 · ↑↓ 버튼 · Alt+↑↓로 순서 변경</span>
+          <span className="nb-ws-hint-touch">↑↓ 버튼으로 순서 변경</span>
+        </div>
+      )}
+      <span className="sr-only" aria-live="polite">{announce}</span>
     </div>
   );
 }

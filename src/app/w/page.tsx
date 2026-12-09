@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase/client";
 import { instantiateTemplate } from "@/lib/api";
 import { TEMPLATES } from "@/lib/templates";
+import { loadWorkspaceOrder, sortByOrder } from "@/lib/workspace-order";
 import type { Workspace } from "@/lib/types";
 
 const ICONS = ["🎮", "🕹️", "👾", "🐉", "🚀", "🏰", "🧩", "🎨"];
@@ -25,7 +26,8 @@ function WorkspacePicker() {
     (async () => {
       await sb.rpc("accept_invites");
       const { data } = await sb.from("workspaces").select("*").order("created_at");
-      const ws = (data ?? []) as Workspace[];
+      const { data: auth } = await sb.auth.getUser();
+      const ws = sortByOrder((data ?? []) as Workspace[], auth.user ? await loadWorkspaceOrder(sb, auth.user.id) : []);
       if (ws.length && !forceNew) {
         let last: string | null = null;
         try { last = localStorage.getItem("newtion:lastWs"); } catch {}

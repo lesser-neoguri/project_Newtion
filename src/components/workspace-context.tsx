@@ -6,6 +6,7 @@ import {
 import { useRouter } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseBrowser } from "@/lib/supabase/client";
+import { loadWorkspaceOrder, saveWorkspaceOrder, sortByOrder } from "@/lib/workspace-order";
 import {
   PAGE_META_COLUMNS, type Member, type PageMeta, type Profile, type Role, type Workspace,
 } from "@/lib/types";
@@ -36,6 +37,8 @@ interface Ctx {
   toggleFavorite: (id: string) => Promise<void>;
   reloadMembers: () => Promise<void>;
   reloadWorkspace: () => Promise<void>;
+  /** Save my workspace order (ids in the new order). */
+  reorderWorkspaces: (ids: string[]) => Promise<void>;
   ui: {
     searchOpen: boolean;
     setSearchOpen: (v: boolean) => void;
@@ -86,8 +89,12 @@ export function WorkspaceProvider({ workspaceId, children }: { workspaceId: stri
   }, [sb, workspaceId]);
 
   const reloadWorkspace = useCallback(async () => {
-    const { data } = await sb.from("workspaces").select("*").order("created_at");
-    setWorkspaces(data ?? []);
+    const [{ data }, { data: auth }] = await Promise.all([
+      sb.from("workspaces").select("*").order("created_at"),
+      sb.auth.getUser(),
+    ]);
+    const order = auth.user ? await loadWorkspaceOrder(sb, auth.user.id) : [];
+    setWorkspaces(sortByOrder((data ?? []) as Workspace[], order));
     const ws = (data ?? []).find((w: Workspace) => w.id === workspaceId);
     if (!ws) setError("워크스페이스에 접근할 수 없습니다.");
     else setWorkspace(ws);
@@ -214,6 +221,11 @@ export function WorkspaceProvider({ workspaceId, children }: { workspaceId: stri
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const reorderWorkspaces = useCallback(async (ids: string[]) => {
+    setWorkspaces((prev) => sortByOrder(prev, ids));
+    if (me) await saveWorkspaceOrder(sb, me.id, ids);
+  }, [sb, me]);
+
   const value = useMemo<Ctx | null>(() => {
     if (!me || !workspace) return null;
     const role = members.find((m) => m.user_id === me.id)?.role ?? "viewer";
@@ -225,11 +237,11 @@ export function WorkspaceProvider({ workspaceId, children }: { workspaceId: stri
       pages,
       pageMap: new Map(pages.map((p) => [p.id, p])),
       favorites, online, setCurrentPage, upsertPageLocal, removePageLocal, toggleFavorite,
-      reloadMembers, reloadWorkspace,
+      reloadMembers, reloadWorkspace, reorderWorkspaces,
       ui: { searchOpen, setSearchOpen, templatesOpen, setTemplatesOpen, trashOpen, setTrashOpen },
     };
   }, [sb, me, workspace, workspaces, members, pages, favorites, online, setCurrentPage, upsertPageLocal,
-      removePageLocal, toggleFavorite, reloadMembers, reloadWorkspace, searchOpen, templatesOpen, trashOpen]);
+      removePageLocal, toggleFavorite, reloadMembers, reloadWorkspace, reorderWorkspaces, searchOpen, templatesOpen, trashOpen]);
 
   if (error) {
     return (
