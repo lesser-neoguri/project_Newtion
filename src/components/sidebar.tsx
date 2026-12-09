@@ -5,8 +5,9 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown, ChevronRight, ChevronsUpDown, ChevronUp, FileText, Home, LayoutTemplate, LogOut, MoreHorizontal, Plus, Search,
-  Settings, Star, Table2, Trash2, PanelLeftClose, Check, MessageCircle,
+  Settings, Sparkles, Star, Table2, Trash2, PanelLeftClose, Check, MessageCircle,
 } from "lucide-react";
+import { askAboutPage } from "@/lib/ai-hub";
 import { useWorkspace } from "./workspace-context";
 import { useDm } from "./dm";
 import { Avatar, MenuItem, Popover } from "./ui";
@@ -231,6 +232,7 @@ function TreeItem({
           toggle(page.id, true);
           await sb.from("pages").update({ parent_id: page.id }).eq("id", id);
         }}
+        onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}
         className={`group/item relative flex items-center gap-1 rounded-md py-1 pr-1 ${active ? "bg-hover font-medium" : "hover:bg-hover"} ${dropOver ? "ring-2 ring-accent" : ""}`}
         style={{ paddingLeft: 4 + depth * 14 }}
       >
@@ -261,6 +263,9 @@ function TreeItem({
           )}
         </div>
         <Popover open={menu} onClose={() => setMenu(false)} align="right">
+          <MenuItem onClick={() => { setMenu(false); askAboutPage(page.id); }}>
+            <Sparkles size={14} /> 이 페이지에서 찾기/질문
+          </MenuItem>
           <MenuItem onClick={() => { setMenu(false); void toggleFavorite(page.id); }}>
             <Star size={14} /> {favorites.has(page.id) ? "즐겨찾기 해제" : "즐겨찾기"}
           </MenuItem>

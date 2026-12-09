@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { Bot, MessageCircle, Paperclip, Send, Sparkles, Trash2, Wand2, X } from "lucide-react";
-import { usePageAiTools } from "@/lib/ai-hub";
+import { ASK_PAGE_EVENT, usePageAiTools } from "@/lib/ai-hub";
+import { INSERT_REASON, answerToBlocks, canInsertAnswer } from "@/lib/ai-answer";
 import { useWorkspace } from "./workspace-context";
 
 type Scope = "page" | "tree" | "workspace";
@@ -11,6 +12,10 @@ interface Msg {
   role: "user" | "assistant";
   content: string;
   note?: string;
+  /** Set when the answer finished: the workspace all its source pages belong to, and the question. */
+  sourceWs?: string;
+  question?: string;
+  inserted?: boolean;
 }
 
 const SCOPES: { id: Scope; label: string; needsPage: boolean }[] = [
@@ -28,7 +33,10 @@ const SUGGESTIONS = [
 export function ChatWidget() {
   const { workspace, pageMap } = useWorkspace();
   const params = useParams<{ pageId?: string }>();
-  const pageId = params.pageId ?? null;
+  const openPageId = params.pageId ?? null;
+  // "이 페이지에서 찾기/질문" from a page link: chat about that page and its subpages.
+  const [askRoot, setAskRoot] = useState<string | null>(null);
+  const pageId = askRoot ?? openPageId;
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const [menuHasSelection, setMenuHasSelection] = useState(false);
@@ -57,7 +65,21 @@ export function ChatWidget() {
   const abortRef = useRef<AbortController | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
-  const effectiveScope: Scope = !pageId && scope !== "workspace" ? "workspace" : scope;
+  const effectiveScope: Scope = askRoot ? "tree" : !pageId && scope !== "workspace" ? "workspace" : scope;
+
+  useEffect(() => {
+    const onAsk = (e: Event) => {
+      const id = (e as CustomEvent<{ pageId: string }>).detail?.pageId;
+      if (!id) return;
+      abortRef.current?.abort();
+      setAskRoot(id);
+      setMessages([]);
+      setMenu(false);
+      setOpen(true);
+    };
+    window.addEventListener(ASK_PAGE_EVENT, onAsk);
+    return () => window.removeEventListener(ASK_PAGE_EVENT, onAsk);
+  }, []);
   const page = pageId ? pageMap.get(pageId) : undefined;
 
   useEffect(() => {
@@ -92,6 +114,7 @@ export function ChatWidget() {
           workspaceId: workspace.id,
           pageId,
           scope: effectiveScope,
+          purpose: askRoot ? "page-ask" : "chat",
           messages: next.map(({ role, content }) => ({ role, content })),
         }),
       });
@@ -103,6 +126,7 @@ export function ChatWidget() {
       const skipped = Number(res.headers.get("X-Context-Skipped") || 0);
       const pagesUsed = Number(res.headers.get("X-Context-Pages") || 0);
       const note = `문서 ${pagesUsed}개 참고${skipped ? ` · 용량 제한으로 ${skipped}개 제외` : ""}`;
+      const sourceWs = res.headers.get("X-Source-Workspace") ?? undefined;
       const reader = res.body.getReader();
       const dec = new TextDecoder();
       let acc = "";
@@ -112,6 +136,7 @@ export function ChatWidget() {
         acc += dec.decode(value, { stream: true });
         setMessages([...next, { role: "assistant", content: acc, note }]);
       }
+      setMessages([...next, { role: "assistant", content: acc, note, sourceWs, question: q }]);
     } catch (e) {
       if ((e as Error).name !== "AbortError") {
         setMessages([...next, { role: "assistant", content: "⚠️ 네트워크 오류가 발생했습니다." }]);
@@ -189,12 +214,18 @@ export function ChatWidget() {
                 <Trash2 size={16} />
               </button>
             )}
-            <button title="닫기" onClick={() => setOpen(false)} className="rounded p-1.5 text-muted hover:bg-hover">
+            <button title="닫기" onClick={() => { setOpen(false); setAskRoot(null); }} className="rounded p-1.5 text-muted hover:bg-hover">
               <X size={18} />
             </button>
           </div>
 
           {/* Scope selector */}
+          {askRoot ? (
+            <div className="flex items-center gap-2 border-b border-line px-3 py-2 text-xs" data-ask-root={askRoot}>
+              <span className="min-w-0 flex-1 truncate">이 페이지와 하위 페이지에서만 찾아요</span>
+              <button onClick={() => { setAskRoot(null); setMessages([]); }} className="shrink-0 rounded-full bg-hover px-2 py-0.5">범위 해제</button>
+            </div>
+          ) : (
           <div className="flex gap-1 overflow-x-auto border-b border-line px-3 py-2">
             {SCOPES.map((s) => {
               const disabled = s.needsPage && !pageId;
@@ -212,6 +243,7 @@ export function ChatWidget() {
               );
             })}
           </div>
+          )}
 
           {/* Messages */}
           <div ref={listRef} className="scrollbar-thin flex-1 space-y-3 overflow-y-auto px-4 py-4">
@@ -229,7 +261,7 @@ export function ChatWidget() {
               </div>
             )}
             {messages.map((m, i) => (
-              <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+              <div key={i} data-chat-role={m.role} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                 <div
                   className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3.5 py-2 text-sm leading-relaxed ${
                     m.role === "user" ? "rounded-br-sm bg-accent text-white" : "rounded-bl-sm bg-hover"
@@ -237,6 +269,9 @@ export function ChatWidget() {
                 >
                   {m.content || (busy && i === messages.length - 1 ? <TypingDots /> : "")}
                   {m.note && m.content && <div className="mt-1.5 text-[11px] text-muted">{m.note}</div>}
+                  {m.role === "assistant" && m.sourceWs && m.question && (
+                    <AnswerInsert msg={m} onInserted={() => setMessages((all) => all.map((x) => (x === m ? { ...x, inserted: true } : x)))} />
+                  )}
                 </div>
               </div>
             ))}
@@ -274,6 +309,30 @@ export function ChatWidget() {
         </div>
       )}
     </>
+  );
+}
+
+/** "본문에 넣기" under a finished answer, or why it stays a private preview. */
+function AnswerInsert({ msg, onInserted }: { msg: Msg; onInserted: () => void }) {
+  const { workspace } = useWorkspace();
+  const tools = usePageAiTools();
+  const check = canInsertAnswer({
+    currentWorkspaceId: workspace.id, currentPageId: tools?.pageId ?? null, canEdit: !!tools?.canEdit,
+    sourceWorkspaceIds: msg.sourceWs ? [msg.sourceWs] : [],
+  });
+  if (msg.inserted) return <div className="mt-1.5 text-[11px] text-muted" data-answer-inserted>본문에 넣었어요</div>;
+  if (!check.ok) {
+    if (check.reason === "no-page") return null;
+    return <div className="mt-1.5 text-[11px] text-muted" data-answer-private>나에게만 보이는 미리보기 · {INSERT_REASON[check.reason]}</div>;
+  }
+  return (
+    <button
+      data-answer-insert
+      onClick={() => { if (tools?.insertAnswer(answerToBlocks(msg.content, msg.question ?? "", []))) onInserted(); }}
+      className="mt-1.5 rounded-md border border-line bg-background px-2 py-0.5 text-xs hover:bg-hover"
+    >
+      본문에 넣기
+    </button>
   );
 }
 

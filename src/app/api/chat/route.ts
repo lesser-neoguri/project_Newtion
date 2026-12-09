@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { recordAiUsage } from "@/lib/ai-usage";
+import { aiStubEnabled, stubMessage } from "@/lib/ai-stub";
 import { supabaseServer } from "@/lib/supabase/server";
 import { blocksToText, propValueToText } from "@/lib/doc-text";
 import type { DbSchema, PropValue } from "@/lib/types";
@@ -18,6 +19,8 @@ interface ChatRequest {
   workspaceId: string;
   pageId?: string | null;
   scope: Scope;
+  /** "page-ask": opened from a page link's "이 페이지에서 찾기/질문" (counted separately). */
+  purpose?: "chat" | "page-ask";
   messages: { role: "user" | "assistant"; content: string }[];
 }
 
@@ -46,7 +49,8 @@ function bad(status: number, message: string) {
 }
 
 export async function POST(req: Request) {
-  if (!process.env.ANTHROPIC_API_KEY) {
+  const stub = aiStubEnabled();
+  if (!stub && !process.env.ANTHROPIC_API_KEY) {
     return bad(503, "챗봇이 아직 설정되지 않았습니다. 관리자가 ANTHROPIC_API_KEY를 등록해야 합니다.");
   }
 
@@ -181,8 +185,26 @@ export async function POST(req: Request) {
     skipped ? `(용량 제한으로 페이지 ${skipped}개는 포함되지 않았습니다. 답할 때 이 점을 알려 주세요.)\n` : ""
   }<documents>\n${sections.join("\n\n")}\n</documents>`;
 
-  const client = new Anthropic();
+  const feature = body.purpose === "page-ask" ? "page-ask" : "chat";
   const encoder = new TextEncoder();
+  const headers = {
+    "Content-Type": "text/plain; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Context-Pages": String(included),
+    "X-Context-Skipped": String(skipped),
+    // Every source page is in this workspace: lets the client decide whether the answer may be inserted.
+    "X-Source-Workspace": workspaceId,
+  };
+
+  if (stub) {
+    const titles = [...documents.matchAll(/<page title="([^"]*)"/g)].map((m) => m[1]);
+    // Echo of what would be sent, so tests can check nothing private reaches the model.
+    const text = `[테스트 응답] 참고한 문서: ${titles.join(", ")}\n- 질문: ${history[history.length - 1].content.slice(0, 100)}\n- 보낸 본문: ${documents.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 3000)}`;
+    await recordAiUsage(sb, feature, stubMessage(text, documents.length), workspaceId);
+    return new Response(text, { headers });
+  }
+
+  const client = new Anthropic();
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -206,7 +228,7 @@ export async function POST(req: Request) {
           }
         }
         const final = await s.finalMessage();
-        await recordAiUsage(sb, "chat", final, workspaceId);
+        await recordAiUsage(sb, feature, final, workspaceId);
         if (final.stop_reason === "refusal") {
           controller.enqueue(encoder.encode("\n\n(이 질문에는 답변할 수 없습니다.)"));
         } else if (final.stop_reason === "max_tokens") {
@@ -226,12 +248,5 @@ export async function POST(req: Request) {
     },
   });
 
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/plain; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Context-Pages": String(included),
-      "X-Context-Skipped": String(skipped),
-    },
-  });
+  return new Response(stream, { headers });
 }

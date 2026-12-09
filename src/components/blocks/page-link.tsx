@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { FileText, Plus, Table2 } from "lucide-react";
+import { FileText, Plus, Sparkles, Table2 } from "lucide-react";
+import { askAboutPage } from "@/lib/ai-hub";
 import { useWorkspace } from "@/components/workspace-context";
 import { createPage } from "@/lib/api";
 import { linkedPageIds, pageCandidates } from "@/lib/page-pick";
@@ -38,6 +39,15 @@ export function PageLinkView({ block, editor }: { block: AnyBlock; editor: AnyEd
   // Compared with when this view mounted: a page reopened long after an unfinished creation shows the picker.
   const [mountedAt] = useState(() => Date.now());
   const pending = !data.pageId && typeof data.pending === "number" && mountedAt - data.pending < PENDING_MS;
+  const [ctx, setCtx] = useState(false);
+  useEffect(() => {
+    if (!ctx) return;
+    const close = () => setCtx(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("pointerdown", close); window.removeEventListener("keydown", onKey); };
+  }, [ctx]);
   const remove = () => { try { editor.removeBlocks([block.id]); } catch { /* already gone */ } };
 
   return (
@@ -51,12 +61,23 @@ export function PageLinkView({ block, editor }: { block: AnyBlock; editor: AnyEd
       ) : !page ? (
         <span className="nb-pagelink-row nb-pagelink-missing"><FileText size={18} />삭제됐거나 볼 수 없는 페이지</span>
       ) : (
-        <a href={href} className="nb-pagelink-row" onClick={(e) => { e.preventDefault(); e.stopPropagation(); router.push(href); }}>
+        <a href={href} className="nb-pagelink-row" onClick={(e) => { e.preventDefault(); e.stopPropagation(); router.push(href); }}
+          onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setCtx(true); }}>
           <span className="nb-pagelink-icon">
             {page.icon ?? (page.kind === "database" ? <Table2 size={18} /> : <FileText size={18} />)}
           </span>
           <span className="nb-pagelink-title">{page.title || "제목 없음"}</span>
         </a>
+      )}
+      {ctx && page && (
+        <div role="menu" className="absolute z-50 mt-1 w-56 rounded-lg border border-line bg-background py-1 text-sm shadow-lg" onPointerDown={(e) => e.stopPropagation()}>
+          <button role="menuitem" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-hover" onClick={() => { setCtx(false); router.push(href); }}>
+            <FileText size={14} /> 열기
+          </button>
+          <button role="menuitem" className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-hover" onClick={() => { setCtx(false); askAboutPage(page.id); }}>
+            <Sparkles size={14} /> 이 페이지에서 찾기/질문
+          </button>
+        </div>
       )}
     </div>
   );

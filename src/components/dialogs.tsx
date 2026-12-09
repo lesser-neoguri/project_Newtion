@@ -2,7 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { FileText, RotateCcw, Search, Table2, Trash2 } from "lucide-react";
+import { FileText, RotateCcw, Search, Sparkles, Table2, Trash2 } from "lucide-react";
+import { usePageAiTools } from "@/lib/ai-hub";
+import { INSERT_REASON, answerToBlocks, canInsertAnswer } from "@/lib/ai-answer";
 import { useWorkspace } from "./workspace-context";
 import { Modal } from "./ui";
 import { TEMPLATES, type Template } from "@/lib/templates";
@@ -73,7 +75,26 @@ function SearchDialog() {
     return () => { stale = true; clearTimeout(t); };
   }, [q, ui.searchOpen, sb, workspace.id, pages, effectiveScope, currentPage]);
 
-  const close = () => { ui.setSearchOpen(false); setQ(""); setScope("workspace"); };
+  // Optional AI answer over the results: off by default, asked per question, reset on close.
+  const tools = usePageAiTools();
+  const [aiOn, setAiOn] = useState(false);
+  const [ai, setAi] = useState<{ q: string; answer?: string; error?: string; sources?: { id: string; workspace_id: string; title: string }[]; inserted?: boolean } | null>(null);
+  const askAi = async () => {
+    const term = q.trim();
+    if (!term) return;
+    setAi({ q: term });
+    try {
+      const res = await fetch("/api/search-ai", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query: term, scope: effectiveScope, workspaceId: workspace.id, rootId: effectiveScope === "page" ? currentPage?.id : null }),
+      });
+      const j = await res.json().catch(() => ({}));
+      setAi(res.ok ? { q: term, answer: j.answer, sources: j.sources ?? [] } : { q: term, error: j.error ?? "AI 답변을 받지 못했어요." });
+    } catch {
+      setAi({ q: term, error: "네트워크 오류가 발생했어요." });
+    }
+  };
+  const close = () => { ui.setSearchOpen(false); setQ(""); setScope("workspace"); setAiOn(false); setAi(null); };
   const go = (p: ResultItem) => { close(); router.push(`/w/${p.workspace_id}/p/${p.id}`); };
   const scopes: { id: SearchScope; label: string }[] = [
     { id: "workspace", label: "이 워크스페이스" },
@@ -115,6 +136,47 @@ function SearchDialog() {
           </button>
         ))}
         <span className="ml-auto hidden self-center text-[11px] text-muted md:inline">Tab: 범위 바꾸기</span>
+      </div>
+      <div className="border-b border-line px-3 py-2 text-xs" data-search-ai>
+        <label className="flex items-center gap-2">
+          <input type="checkbox" checked={aiOn} onChange={(e) => { setAiOn(e.target.checked); setAi(null); }} aria-label="AI 답변 사용" />
+          <Sparkles size={13} className="text-accent" /> AI 답변 (선택)
+          {aiOn && (
+            <button data-search-ai-ask disabled={!q.trim() || (!!ai && !ai.answer && !ai.error)} onClick={askAi}
+              className="ml-auto rounded-md bg-accent px-2 py-0.5 text-white disabled:opacity-40">
+              {ai && !ai.answer && !ai.error ? "답변 만드는 중…" : "AI에게 묻기"}
+            </button>
+          )}
+        </label>
+        {aiOn && !ai && (
+          <p className="mt-1 text-muted" data-search-ai-notice>
+            “AI에게 묻기”를 누르면 이 범위에서 검색된 페이지(최대 8개)의 본문이 답변 생성을 위해 Anthropic(Claude)으로 전송돼요. 내가 열 수 있는 페이지만 보내고, 질문·답변은 저장하지 않아요.
+          </p>
+        )}
+        {ai?.error && <p className="mt-1 text-red-500">{ai.error}</p>}
+        {ai?.answer && (() => {
+          const check = canInsertAnswer({
+            currentWorkspaceId: workspace.id, currentPageId: tools?.pageId ?? null, canEdit: !!tools?.canEdit,
+            sourceWorkspaceIds: (ai.sources ?? []).map((x) => x.workspace_id),
+          });
+          return (
+            <div className="mt-2 rounded-md bg-hover p-2 text-sm" data-search-ai-answer>
+              <div className="whitespace-pre-wrap break-words">{ai.answer}</div>
+              {!!ai.sources?.length && <div className="mt-1 text-[11px] text-muted">근거: {ai.sources.map((x) => x.title).join(", ")}</div>}
+              <div className="mt-1 text-[11px]">
+                {ai.inserted ? <span className="text-muted" data-answer-inserted>현재 페이지에 넣었어요</span>
+                  : check.ok ? (
+                    <button data-answer-insert className="rounded border border-line bg-background px-2 py-0.5 hover:bg-background/70"
+                      onClick={() => { if (tools?.insertAnswer(answerToBlocks(ai.answer!, ai.q, (ai.sources ?? []).map((x) => x.title)))) setAi({ ...ai, inserted: true }); }}>
+                      현재 페이지에 넣기
+                    </button>
+                  ) : check.reason !== "no-page" && (
+                    <span className="text-muted" data-answer-private>나에게만 보이는 미리보기 · {INSERT_REASON[check.reason]}</span>
+                  )}
+              </div>
+            </div>
+          );
+        })()}
       </div>
       <div className="max-h-96 overflow-y-auto p-2" data-search-results aria-busy={loading}>
         {!q && effectiveScope === "workspace" && <div className="px-2 py-1 text-xs text-muted">최근 페이지</div>}

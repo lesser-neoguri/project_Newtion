@@ -12,6 +12,14 @@ export interface PageAiTools {
   hasSelection: () => boolean;
   /** Attaches the current selection to the AI bar. Returns false if nothing is selected. */
   attachSelection: () => boolean;
+  /** Inserts answer blocks after the cursor block (or at the end). Callers check canInsertAnswer first. */
+  insertAnswer: (blocks: unknown[]) => boolean;
+}
+
+/** Opens the AI chat scoped to a page and its subpages ("이 페이지에서 찾기/질문"). */
+export const ASK_PAGE_EVENT = "newtion:ask-page";
+export function askAboutPage(pageId: string) {
+  window.dispatchEvent(new CustomEvent(ASK_PAGE_EVENT, { detail: { pageId } }));
 }
 
 let tools: PageAiTools | null = null;

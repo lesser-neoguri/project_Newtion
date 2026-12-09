@@ -69,10 +69,14 @@ function useMainCalendar(sb: SupabaseClient, ref: string | null) {
   }, [sb, ref]);
   return useSyncExternalStore(
     (f) => { if (!ref) return () => {}; const e = entry(ref); e.subs.add(f); return () => e.subs.delete(f); },
-    () => (ref ? entry(ref).state : ({ status: "hidden" } as State)),
-    () => ({ status: "loading" }) as State,
+    // Snapshots must be stable objects, or React re-renders forever (a block without a ref).
+    () => (ref ? entry(ref).state : HIDDEN),
+    () => LOADING,
   );
 }
+
+const HIDDEN = { status: "hidden" } as State;
+const LOADING = { status: "loading" } as State;
 
 export function MainCalendarView({ block, editor }: { block: AnyBlock; editor: AnyEditor }) {
   const [raw] = useBlockData<Record<string, string>>(block, editor, {});

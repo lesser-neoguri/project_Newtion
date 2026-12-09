@@ -84,6 +84,21 @@ export function PageView({ pageId }: { pageId: string }) {
         tidyAttach(a);
         return true;
       },
+      insertAnswer: (blocks) => {
+        if (!editor || !aiEditable) return false;
+        try {
+          let ref: { id: string } | undefined;
+          try { ref = editor.getTextCursorPosition()?.block; } catch { ref = undefined; }
+          const doc = editor.document;
+          ref ??= doc[doc.length - 1];
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          editor.insertBlocks(blocks as any, ref, "after");
+          return true;
+        } catch (e) {
+          console.error("insert answer", e);
+          return false;
+        }
+      },
     });
     return () => aiHub.set(null);
   }, [pageId, page?.kind, aiEditable, editor, tidyAttach, setTidyOpen, setTidyAttachment]); // eslint-disable-line react-hooks/exhaustive-deps
