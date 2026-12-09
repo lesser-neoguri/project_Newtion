@@ -1,4 +1,4 @@
--- Basic search: scope + no leaks (migration *_search_pages.sql).
+-- Basic search: scope + no leaks (migration 20261209082338_search_pages.sql).
 -- LOCAL stack + synthetic fixture only; everything is rolled back.
 --   docker exec -i supabase_db_<stack> psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/search_pages_access.sql
 \set ON_ERROR_STOP 1
