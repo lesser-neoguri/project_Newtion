@@ -42,7 +42,7 @@ export function PageView({ pageId }: { pageId: string }) {
   // so a stale editor is never used after switching between them.
   const [edState, setEdState] = useState<{ ed: BlockNoteEditor | null; key: string }>({ ed: null, key: "" });
   const [showVersions, setShowVersions] = useState(false);
-  const [previewVersion, setPreviewVersion] = useState<PageVersion | null>(null);
+  const [previewVersion, setPreviewVersion] = useState<(PageVersion & { base?: PageVersion | null }) | null>(null);
   const [versionsReload, setVersionsReload] = useState(0);
   const [mapKey, setMapKey] = useState<string | null>(null);
   const [showGame, setShowGame] = useState(true);
@@ -170,6 +170,12 @@ export function PageView({ pageId }: { pageId: string }) {
   const loadVersion = async (c: Commit) => {
     const { data } = await sb.from("page_versions").select("content").eq("id", c.id).single();
     return { ...c, content: (data?.content as unknown[]) ?? [] } as PageVersion;
+  };
+  const loadVersionById = async (id: string) => {
+    const { data } = await sb.from("page_versions")
+      .select("id, title, content, source, label, edited_by, edited_at, saved_by, created_at")
+      .eq("id", id).eq("page_id", pageId).maybeSingle();
+    return (data as PageVersion | null) ?? null;
   };
   const restoreVersion = async (v: PageVersion) => {
     if (!editor) return;
@@ -412,6 +418,7 @@ export function PageView({ pageId }: { pageId: string }) {
                 {previewVersion && !tidy.reviewing && (
                   <VersionPreview
                     version={previewVersion}
+                    base={previewVersion.base}
                     editor={editor}
                     currentTitle={page.title}
                     canEdit={editable}
@@ -447,6 +454,12 @@ export function PageView({ pageId }: { pageId: string }) {
           onPreview={async (c) => {
             setPreviewVersion(await loadVersion(c));
             // Phones: the map covers the screen, so close it to show the comparison.
+            if (window.matchMedia("(max-width: 767px)").matches) setShowVersions(false);
+          }}
+          onComparePrev={async (c, prevId) => {
+            const [v, base] = await Promise.all([loadVersion(c), loadVersionById(prevId)]);
+            if (!base) { alert("직전 버전을 불러올 수 없어요."); return; }
+            setPreviewVersion({ ...v, base });
             if (window.matchMedia("(max-width: 767px)").matches) setShowVersions(false);
           }}
           onFork={(from) => { setPreviewVersion(null); void br.fork(from); }}

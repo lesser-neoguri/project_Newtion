@@ -146,11 +146,15 @@ export function VersionsPanel({
   );
 }
 
-/** Replaces the editor while previewing a version: compares it with the current page. */
+/**
+ * Replaces the editor while previewing a version: compares it with the current page,
+ * or — when `base` is given — shows what changed in it since the version right before it.
+ */
 export function VersionPreview({
-  version, editor, currentTitle, canEdit, onRestore, onClose,
+  version, base, editor, currentTitle, canEdit, onRestore, onClose,
 }: {
   version: PageVersion;
+  base?: PageVersion | null;
   editor: BlockNoteEditor | null;
   currentTitle: string;
   canEdit: boolean;
@@ -162,7 +166,10 @@ export function VersionPreview({
   const who = version.edited_by ? memberMap.get(version.edited_by) : undefined;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const oldMd = useMemo(() => (editor ? blocksToMd(editor, version.content as any) : ""), [editor, version]);
-  const curMd = editor ? blocksToMd(editor, editor.document) : "";
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const baseMd = useMemo(() => (editor && base ? blocksToMd(editor, base.content as any) : ""), [editor, base]);
+  const curMd = editor && !base ? blocksToMd(editor, editor.document) : "";
+  const [fromTitle, toTitle] = base ? [base.title, version.title] : [version.title, currentTitle];
 
   return (
     <div className="pb-24">
@@ -171,6 +178,7 @@ export function VersionPreview({
         <div className="min-w-0 basis-full text-sm sm:flex-1 sm:basis-auto">
           <span className="font-medium">{full(version.created_at)} 버전</span>
           <span className="ml-2 text-muted">{SOURCE_LABEL[version.source]}{version.label ? ` · ${version.label}` : ""} · {who?.display_name ?? "알 수 없음"} 편집</span>
+          {base && <span className="ml-2 text-muted">· 직전 버전({full(base.created_at)})과 비교</span>}
         </div>
         {canEdit && (
           <button
@@ -183,17 +191,30 @@ export function VersionPreview({
         )}
         <button onClick={onClose} className="rounded-md border border-line px-3 py-1.5 text-sm hover:bg-hover">닫기</button>
       </div>
-      {version.title !== currentTitle && (
-        <p className="mb-3 text-sm text-muted">제목: <del>{version.title || "제목 없음"}</del> → {currentTitle || "제목 없음"}</p>
+      {fromTitle !== toTitle && (
+        <p className="mb-3 text-sm text-muted">제목: <del>{fromTitle || "제목 없음"}</del> → {toTitle || "제목 없음"}</p>
       )}
-      <CompareDocs
-        original={oldMd}
-        revised={curMd}
-        labels={["이 버전", "현재"]}
-        icon="🕘"
-        summary="이 버전과 지금 문서의 차이예요. 복원하면 지금 문서도 버전으로 남아서 다시 되돌릴 수 있어요."
-        nothingText="지금 문서와 내용이 같아요."
-      />
+      {base ? (
+        <CompareDocs
+          key={`prev:${base.id}:${version.id}`}
+          original={baseMd}
+          revised={oldMd}
+          labels={["직전 버전", "이 버전"]}
+          icon="🧭"
+          summary="이 버전에서 직전 버전보다 바뀐 문장과 블록이에요."
+          nothingText="직전 버전과 내용이 같아요."
+        />
+      ) : (
+        <CompareDocs
+          key={`now:${version.id}`}
+          original={oldMd}
+          revised={curMd}
+          labels={["이 버전", "현재"]}
+          icon="🕘"
+          summary="이 버전과 지금 문서의 차이예요. 복원하면 지금 문서도 버전으로 남아서 다시 되돌릴 수 있어요."
+          nothingText="지금 문서와 내용이 같아요."
+        />
+      )}
     </div>
   );
 }

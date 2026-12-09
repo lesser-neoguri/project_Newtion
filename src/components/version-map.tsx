@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Eye, GitBranch, GitMerge, GitCommitVertical, RotateCcw, Send, Trash2, X } from "lucide-react";
+import { Eye, GitBranch, GitCompare, GitMerge, GitCommitVertical, RotateCcw, Send, Trash2, X } from "lucide-react";
 import { useWorkspace } from "./workspace-context";
 import { Avatar } from "./ui";
 import type { PageVersion } from "./versions";
+import { previousVersionId } from "@/lib/version-prev";
 
 /* ------------------------------------------------------------------ */
 /* Data                                                                */
@@ -180,7 +181,7 @@ export type MapSelection = { kind: "commit"; commit: Commit } | { kind: "head"; 
 
 export function VersionMap({
   pageId, canEdit, currentBranchId, reloadKey, selectedKey,
-  onSelect, onPreview, onFork, onRestore, onOpenBranch, onMerge, onCloseBranch, onSaveNow, onClose,
+  onSelect, onPreview, onComparePrev, onFork, onRestore, onOpenBranch, onMerge, onCloseBranch, onSaveNow, onClose,
 }: {
   pageId: string;
   canEdit: boolean;
@@ -189,6 +190,8 @@ export function VersionMap({
   selectedKey: string | null;
   onSelect: (s: MapSelection | null) => void;
   onPreview: (c: Commit) => void;
+  /** Shows what changed in `c` compared with the version right before it. */
+  onComparePrev: (c: Commit, prevId: string) => void;
   onFork: (from: Commit | null) => void;
   onRestore: (c: Commit) => void;
   onOpenBranch: (b: Branch | null) => void;
@@ -333,6 +336,10 @@ export function VersionMap({
           currentBranchId={currentBranchId}
           branches={branches}
           onPreview={onPreview}
+          prevId={sel.kind === "commit" && commits
+            ? previousVersionId(sel.commit, commits, (id) => branches.find((b) => b.id === id)?.base_version_id)
+            : null}
+          onComparePrev={onComparePrev}
           onFork={onFork}
           onRestore={onRestore}
           onOpenBranch={onOpenBranch}
@@ -354,7 +361,7 @@ function Dot({ color }: { color: string }) {
 /* ------------------------------------------------------------------ */
 
 function NodeCard({
-  sel, canEdit, meId, currentBranchId, branches, onPreview, onFork, onRestore, onOpenBranch, onMerge, onCloseBranch, onDismiss,
+  sel, canEdit, meId, currentBranchId, branches, onPreview, prevId, onComparePrev, onFork, onRestore, onOpenBranch, onMerge, onCloseBranch, onDismiss,
 }: {
   sel: MapSelection;
   canEdit: boolean;
@@ -362,6 +369,8 @@ function NodeCard({
   currentBranchId: string | null;
   branches: Branch[];
   onPreview: (c: Commit) => void;
+  prevId: string | null;
+  onComparePrev: (c: Commit, prevId: string) => void;
   onFork: (from: Commit | null) => void;
   onRestore: (c: Commit) => void;
   onOpenBranch: (b: Branch | null) => void;
@@ -426,6 +435,9 @@ function NodeCard({
         <button onClick={onDismiss} className="rounded p-1 text-muted hover:bg-hover"><X size={14} /></button>
       </div>
       <div className="my-2 flex flex-wrap gap-1.5">
+        {prevId
+          ? <button className={btn} onClick={() => onComparePrev(c, prevId)}><GitCompare size={13} /> 직전 버전과 비교</button>
+          : <span className="self-center px-1 text-xs text-muted">첫 버전이라 직전 버전이 없어요</span>}
         <button className={btn} onClick={() => onPreview(c)}><Eye size={13} /> 지금 문서와 비교</button>
         {canEdit && <button className={primary} onClick={() => onFork(c)}><GitBranch size={13} /> 이 버전에서 브랜치 만들어 쓰기</button>}
         {canEdit && <button className={btn} onClick={() => onRestore(c)}><RotateCcw size={13} /> {currentBranchId ? "이 브랜치에 불러오기" : "메인에 복원"}</button>}
