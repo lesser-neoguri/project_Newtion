@@ -96,11 +96,25 @@ export function DatabaseView({
   }, [sb, schema.progressLog, rowIds, pageId, workspace.id]);
 
   const updateRow = useCallback(async (id: string, patch: Partial<Row>) => {
-    setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch, properties: { ...r.properties, ...(patch.properties ?? {}) } } : r)));
+    let before: Row | undefined;
+    setRows((prev) => prev.map((r) => {
+      if (r.id !== id) return r;
+      before = r;
+      return { ...r, ...patch, properties: { ...r.properties, ...(patch.properties ?? {}) } };
+    }));
     const { properties, ...rest } = patch;
     if (Object.keys(rest).length) await sb.from("pages").update(rest).eq("id", id);
     for (const [key, value] of Object.entries(properties ?? {})) {
-      await sb.rpc("set_row_property", { p_page: id, p_key: key, p_value: value });
+      const { error } = await sb.rpc("set_row_property", { p_page: id, p_key: key, p_value: value });
+      if (error) {
+        // The server refused (e.g. an assignee who is not a member of this workspace): undo the optimistic change.
+        const prevValue = before?.properties[key];
+        setRows((prev) => prev.map((r) => (r.id === id ? { ...r, properties: { ...r.properties, [key]: prevValue ?? null } } : r)));
+        window.alert(error.code === "23514" && /member/.test(error.message)
+          ? "담당자는 이 워크스페이스 멤버만 지정할 수 있어요."
+          : "변경을 저장하지 못했어요. 권한을 확인해 주세요.");
+        return;
+      }
     }
   }, [sb]);
 
@@ -389,7 +403,7 @@ function BoardView({ schema, view, rows, updateRow, addRow, addOption, latest }:
 
   return (
     <div className="scrollbar-thin flex gap-3 overflow-x-auto pb-4 pt-3">
-      {columns.map((col) => {
+      {columns.map((col, colIdx) => {
         const items = rows.filter((r) => {
           const v = r.properties[groupProp.id];
           return col.id === "__none" ? !v || !columns.some((c) => c.id === v) : v === col.id;
@@ -416,6 +430,18 @@ function BoardView({ schema, view, rows, updateRow, addRow, addOption, latest }:
                   key={r.id}
                   href={`/w/${workspace.id}/p/${r.id}`}
                   draggable={canEdit}
+                  data-row-id={r.id}
+                  aria-keyshortcuts={canEdit ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
+                  title={canEdit ? "Alt+←/→ 로 옆 열로 옮기기" : undefined}
+                  onKeyDown={(e) => {
+                    if (!canEdit || !e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+                    e.preventDefault();
+                    const target = columns[colIdx + (e.key === "ArrowLeft" ? -1 : 1)];
+                    if (!target) return;
+                    void updateRow(r.id, { properties: { [groupProp.id]: target.id === "__none" ? null : target.id } });
+                    // keep focus on the moved card so the next Alt+arrow keeps going
+                    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-row-id="${r.id}"]`)?.focus());
+                  }}
                   onDragStart={(e) => e.dataTransfer.setData("text/row-id", r.id)}
                   className="block rounded-md border border-line bg-background p-2 shadow-sm hover:bg-hover"
                 >

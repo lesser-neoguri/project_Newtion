@@ -1,4 +1,4 @@
--- Progress board log: allow/deny + append-only + capture paths (migration 20261212000000_progress_log.sql).
+-- Progress board log: allow/deny + append-only + capture paths + member-only assignee (migrations *_progress_log.sql, *_progress_assignee_guard.sql).
 -- LOCAL stack + synthetic fixture only; everything is rolled back.
 --   docker exec -i supabase_db_<stack> psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/progress_log_access.sql
 \set ON_ERROR_STOP 1
@@ -138,6 +138,38 @@ insert into results select '외부인: 카드 상태 변경 0행 (기존 권한 
 reset role;
 set local role anon;
 insert into results select 'anon: 기록 조회 거부', 'denied:42501', pg_temp.try('select 1 from public.row_progress');
+reset role;
+
+-- ---------- assignee must be a workspace member (server-side, 20261212100000_progress_assignee_guard) ----------
+select pg_temp.as_user(minsu) from t;
+insert into results select '담당자: 외부인 지정 거부', 'denied:23514',
+  pg_temp.try(format('select public.set_row_property(%L, ''assignee'', to_jsonb(%L::text))', (select card from t), (select outsider from t)));
+insert into results select '담당자: 직접 UPDATE로 외부인 지정도 거부', 'denied:23514',
+  pg_temp.try(format('update public.pages set properties = properties || jsonb_build_object(''assignee'', %L::text) where id = %L', (select outsider from t), (select card from t)));
+insert into results select '담당자: uuid 아닌 값 거부', 'denied:23514',
+  pg_temp.try(format('select public.set_row_property(%L, ''assignee'', ''"아무개"'')', (select card from t)));
+insert into results select '담당자: 멤버(Dot) 지정 허용', 'ok',
+  pg_temp.try(format('select public.set_row_property(%L, ''assignee'', to_jsonb(%L::text))', (select card from t), (select dot from t)));
+insert into results select '담당자: 비우기 허용', 'ok',
+  pg_temp.try(format('select public.set_row_property(%L, ''assignee'', ''null'')', (select card from t)));
+insert into results select '담당자: 외부인 담당으로 새 카드 생성 거부', 'denied:23514',
+  pg_temp.try(format('insert into public.pages (workspace_id, kind, parent_id, title, properties, created_by) values (%L, ''row'', %L, ''합성 카드: 위조'', jsonb_build_object(''assignee'', %L::text), %L)',
+    (select shared from t), (select board from t), (select outsider from t), (select minsu from t)));
+reset role;
+insert into results select 'MCP: 외부인 담당 지정 거부', 'denied:23514',
+  pg_temp.try(format('select public.mcp_set_row_properties(%L, %L, jsonb_build_object(''assignee'', %L::text))', (select v from tok), (select card from t), (select outsider from t)));
+-- a card that already holds a non-member (e.g. someone who left) stays editable for other fields
+set local session_replication_role = replica;
+update public.pages set properties = properties || jsonb_build_object('assignee', (select outsider from t)::text) where id = (select card from t);
+set local session_replication_role = origin;
+select pg_temp.as_user(minsu) from t;
+insert into results select '담당자: 기존 값이 비멤버여도 다른 속성 수정 허용', 'ok',
+  pg_temp.try(format('select public.set_row_property(%L, ''status'', ''"todo"'')', (select card from t)));
+reset role;
+-- databases without the progress log are untouched
+select pg_temp.as_user(dot) from t;
+insert into results select '기존 DB: 사람 속성 검사 없음(동작 그대로)', 'ok',
+  pg_temp.try(format('update public.pages set properties = properties || jsonb_build_object(''who'', %L::text) where id = %L', (select outsider from t), (select plain_row from t)));
 reset role;
 
 select check_name, expected, got, case when expected = got then 'ok' else 'FAIL' end as result from results;

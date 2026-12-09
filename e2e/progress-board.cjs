@@ -117,6 +117,32 @@ async function dragByEvents(p, from, to) {
     await m.waitForTimeout(500);
     assert.equal(await column(m, "완료").locator('a:has-text("예시: 자료 조사") [data-overdue]').count(), 0);
   });
+  await check("키보드: Alt+← 로 옆 열(막힘)로, Alt+→ 로 다시 완료로 (포커스 유지, 기록 남음)", async () => {
+    const c = column(m, "완료").locator('a:has-text("예시: 자료 조사")');
+    await c.focus();
+    await m.keyboard.press("Alt+ArrowLeft");
+    await column(m, "막힘").locator('a:has-text("예시: 자료 조사")').waitFor({ timeout: 8000 });
+    await m.waitForTimeout(400);
+    assert.equal(await m.evaluate((id) => document.activeElement?.getAttribute("data-row-id") === id, cardId), true, "focus kept on card");
+    const [mid] = await rest(`pages?id=eq.${cardId}&select=properties`);
+    assert.notEqual(mid.properties.status, "done");
+    await m.keyboard.press("Alt+ArrowRight");
+    await column(m, "완료").locator('a:has-text("예시: 자료 조사")').waitFor({ timeout: 8000 });
+    await m.waitForTimeout(800);
+    const [row] = await rest(`pages?id=eq.${cardId}&select=properties`);
+    assert.equal(row.properties.status, "done");
+    const log = await rest(`row_progress?row_id=eq.${cardId}&prop_id=eq.status&select=to_value&order=created_at.desc&limit=2`);
+    assert.deepEqual(log.map((x) => x.to_value), ["done", mid.properties.status]);
+  });
+  await check("서버 권한: 외부인을 담당자로 지정하면 거부, 값은 그대로", async () => {
+    const outsider = (await rest("profiles?select=id,email")).find((x) => x.email === "outsider@example.test");
+    const t = await (await fetch(`${SB}/auth/v1/token?grant_type=password`, { method: "POST", headers: { apikey: SERVICE, "Content-Type": "application/json" }, body: JSON.stringify({ email: "minsu@example.test", password: "Synthetic!2026" }) })).json();
+    const r = await fetch(`${SB}/rest/v1/rpc/set_row_property`, { method: "POST", headers: { apikey: SERVICE, Authorization: `Bearer ${t.access_token}`, "Content-Type": "application/json" }, body: JSON.stringify({ p_page: cardId, p_key: "assignee", p_value: outsider.id }) });
+    assert.equal(r.status, 400);
+    assert.match(JSON.stringify(await r.json()), /member/);
+    const [row] = await rest(`pages?id=eq.${cardId}&select=properties`);
+    assert.notEqual(row.properties.assignee, outsider.id);
+  });
   await check("담당별 보드 뷰: Dot 열에 카드", async () => {
     await m.locator('button:has-text("담당별")').click();
     await column(m, "dot(합성)").locator('a:has-text("예시: 자료 조사")').waitFor({ timeout: 8000 });
