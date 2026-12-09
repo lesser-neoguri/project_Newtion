@@ -69,7 +69,7 @@ function customItems(editor: AnyEditor): DefaultReactSuggestionItem[] {
 }
 
 /** Subpages live in the body: "/페이지" makes a new child page right here, "/페이지 링크" points at an existing one. */
-export interface PageCtx { newSubpage?: () => Promise<string | null>; gridParent?: string }
+export interface PageCtx { newSubpage?: () => Promise<string | null>; gridParent?: string; /** game-dev blocks in the menu (owner opt-in) */ game?: boolean }
 
 /**
  * "/" → 페이지 · 링크 (shown in every mode, not only game mode):
@@ -131,6 +131,6 @@ export async function slashItems(editor: AnyEditor, query: string, ctx: PageCtx 
   callout.group = basic;
   let at = -1;
   defaults.forEach((i, k) => { if (i.group === basic) at = k; });
-  const all = [...defaults.slice(0, at + 1), callout, ...pageItems(editor, ctx), ...defaults.slice(at + 1), ...game];
+  const all = [...defaults.slice(0, at + 1), callout, ...pageItems(editor, ctx), ...defaults.slice(at + 1), ...(ctx.game ? game : [])];
   return filterSuggestionItems(all, query);
 }

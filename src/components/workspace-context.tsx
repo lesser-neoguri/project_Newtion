@@ -25,6 +25,8 @@ interface Ctx {
   workspaces: Workspace[];
   role: Role;
   canEdit: boolean;
+  /** Game-dev tools (game blocks in /, game templates, attaching a web build) — only when an owner turned them on. */
+  gameMode: boolean;
   members: Member[];
   memberMap: Map<string, Profile>;
   pages: PageMeta[];
@@ -232,6 +234,7 @@ export function WorkspaceProvider({ workspaceId, children }: { workspaceId: stri
     return {
       sb, me, workspace, workspaces, role,
       canEdit: role !== "viewer",
+      gameMode: workspace.features?.game === true,
       members,
       memberMap: new Map(members.map((m) => [m.user_id, m.profile])),
       pages,

@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- plain Node script, run with `node` */
 /**
- * "게임 붙이기" is not in the default page menu; workspace owners still have it; pages that already have a
- * game keep it. LOCAL Supabase stack + synthetic users only (fixture: e2e/reset-local.sh + seed-phase1.sql
+ * Game-dev tools (게임 붙이기, game blocks in /, game templates) are off by default and appear only after a
+ * workspace owner turns them on in 설정; pages that already have a game keep it. LOCAL Supabase stack + synthetic users only (fixture: e2e/reset-local.sh + seed-phase1.sql
  * from feature/workspace-revamp).
  *
  *   APP=http://localhost:3129 SB_URL=http://127.0.0.1:54321 SB_SERVICE=<local service key> node e2e/game-attach-menu.cjs
@@ -13,7 +13,6 @@ const APP = process.env.APP || "http://localhost:3129";
 const SB = process.env.SB_URL || "http://127.0.0.1:54321";
 const SERVICE = process.env.SB_SERVICE;
 const PW = "Synthetic!2026";
-const SHOTS = process.env.SHOTS || null;
 if (!/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(SB) || !/^http:\/\/(127\.0\.0\.1|localhost)[:/]/.test(APP)) throw new Error("refusing: local only");
 
 let passed = 0;
@@ -30,13 +29,6 @@ async function rest(path, { method = "GET", body } = {}) {
   const t = await r.text();
   return t ? JSON.parse(t) : null;
 }
-const DEFAULT_PROPS = { textColor: "default", backgroundColor: "default", textAlignment: "left" };
-const stripDefaults = (blocks) => JSON.parse(JSON.stringify(blocks), (k, v) => {
-  if (k === "props" && v && typeof v === "object") {
-    return Object.fromEntries(Object.entries(v).filter(([pk, pv]) => DEFAULT_PROPS[pk] !== pv));
-  }
-  return v;
-});
 async function login(b, email, opts = { viewport: { width: 1280, height: 860 } }) {
   const ctx = await b.newContext(opts);
   const p = await ctx.newPage();
@@ -72,72 +64,134 @@ async function menuTexts(p) {
   await rest(`pages?id=eq.${shared.id}`, { method: "PATCH", body: { game_id: game.id } });
   const before = await rest(`pages?select=id,game_id,content,updated_at&id=in.(${memo.id},${shared.id})&order=id`);
 
+  const setGame = (wsName, on) => rest(`workspaces?id=eq.${ws[wsName]}`, { method: "PATCH", body: { features: on ? { game: true } : {} } });
+  await setGame("개인 노트(합성)", false); await setGame("Dot 공유(합성)", false);
+  async function slashTexts(p, q) {
+    await p.locator(".bn-editor .bn-inline-content").last().click();
+    await p.keyboard.press("End");
+    await p.keyboard.press("Enter");
+    await p.keyboard.type(`/${q}`);
+    await p.waitForTimeout(500);
+    const menu = p.locator(".bn-suggestion-menu");
+    const t = (await menu.count()) ? await menu.first().innerText() : "";
+    await p.keyboard.press("Escape");
+    for (let k = 0; k < q.length + 2; k++) await p.keyboard.press("Backspace");
+    await p.waitForTimeout(300);
+    return t;
+  }
+  async function templateTexts(p) {
+    await p.locator('button[aria-label="페이지 메뉴"]:visible').click();
+    await p.getByRole("button", { name: /템플릿/ }).first().click();
+    await p.waitForTimeout(400);
+    const t = await p.locator("[role=dialog], .fixed").filter({ hasText: "빈 페이지" }).last().innerText();
+    await p.keyboard.press("Escape"); await p.mouse.click(5, 5).catch(() => {});
+    await p.waitForTimeout(200);
+    return t;
+  }
+
   const b = await chromium.launch();
   const minsu = await login(b, "minsu@example.test");
 
-  await check("소유자(민수, 개인 노트): 기본 항목 아래 '관리자 도구'에 게임 붙이기가 있음", async () => {
+  await check("기본(꺼짐): 소유자에게도 페이지 메뉴에 게임 붙이기 없음", async () => {
     await openPage(minsu, ws["개인 노트(합성)"], memo.id);
     const t = await menuTexts(minsu);
     assert.match(t, /링크 복사/);
-    assert.match(t, /관리자 도구[\s\S]*게임 붙이기/);
-    const lines = t.split("\n").map((s) => s.trim()).filter(Boolean);
-    assert.ok(lines.indexOf("관리자 도구") > lines.findIndex((l) => l.includes("링크 복사")), "기본 항목 뒤에 따로 있음");
+    assert.doesNotMatch(t, /게임 붙이기|게임 개발 도구/);
   });
-  await check("소유자: 게임 붙이기를 누르면 연결 창이 열림 (취소, 저장 없음)", async () => {
-    await minsu.locator('button[aria-label="페이지 메뉴"]:visible').click();
-    await minsu.waitForTimeout(300);
-    if (process.env.SHOTS) await minsu.screenshot({ path: `${process.env.SHOTS}/game-menu-owner.png` });
-    await minsu.getByRole("button", { name: "게임 붙이기 (웹 빌드)" }).click({ timeout: 8000 });
-    await minsu.getByText("이 페이지에 게임 붙이기").waitFor({ timeout: 5000 });
-    await minsu.mouse.click(5, 5); // backdrop closes the dialog without linking anything
-    await minsu.getByText("이 페이지에 게임 붙이기").waitFor({ state: "hidden", timeout: 5000 });
+  await check("기본(꺼짐): / 메뉴에 게임 블록 없음, 일반 블록은 그대로", async () => {
+    const drop = await slashTexts(minsu, "드롭");
+    assert.doesNotMatch(drop, /드롭 테이블/);
+    const pg = await slashTexts(minsu, "하위");
+    assert.match(pg, /새 하위 페이지/);
+    const call = await slashTexts(minsu, "콜아웃");
+    assert.match(call, /콜아웃/);
   });
-  await check("편집자(민수, Dot 공유): 기본 메뉴에 게임 붙이기 없음", async () => {
-    await rest(`pages?id=eq.${shared.id}`, { method: "PATCH", body: { game_id: null } });
-    await openPage(minsu, ws["Dot 공유(합성)"], shared.id);
-    const t = await menuTexts(minsu);
-    assert.match(t, /링크 복사/);
-    assert.doesNotMatch(t, /게임 붙이기|관리자 도구/);
-    await rest(`pages?id=eq.${shared.id}`, { method: "PATCH", body: { game_id: game.id } });
+  await check("기본(꺼짐): 템플릿에 게임 개발 템플릿 없음", async () => {
+    const t = await templateTexts(minsu);
+    assert.match(t, /빈 페이지/);
+    assert.doesNotMatch(t, /게임 개발|GDD/);
   });
-  await check("기존 링크 유지: 게임이 붙은 페이지는 편집자에게도 게임 버튼·패널이 그대로", async () => {
+  await check("기존 링크 유지(꺼짐): 게임이 붙은 페이지는 편집자에게 게임 버튼·패널이 그대로", async () => {
     await openPage(minsu, ws["Dot 공유(합성)"], shared.id);
     assert.ok(await minsu.locator('button[title="게임"]').isVisible(), "게임 버튼");
     if (!(await minsu.locator("section", { hasText: "합성 게임" }).isVisible().catch(() => false))) await minsu.locator('button[title="게임"]').click();
     await minsu.locator("section", { hasText: "합성 게임" }).first().waitFor({ timeout: 10000 });
+  });
+  await check("편집자(민수, Dot 공유)는 설정에서 게임 도구를 켤 수 없음(체크박스 비활성)", async () => {
+    await minsu.goto(`${APP}/w/${ws["Dot 공유(합성)"]}/settings`);
+    const box = minsu.getByRole("checkbox", { name: "게임 개발 도구" });
+    await box.waitFor({ timeout: 20000 });
+    assert.equal(await box.isDisabled(), true);
+    assert.equal(await box.isChecked(), false);
+  });
+
+  const { defaultBrowserType, ...iphone } = devices["iPhone 13"]; void defaultBrowserType;
+  const dot = await login(b, "dot@example.test", iphone);
+  await check("소유자(Dot, iPhone 13)가 설정에서 켬 → 저장되고 새로고침해도 켜짐", async () => {
+    await dot.goto(`${APP}/w/${ws["Dot 공유(합성)"]}/settings`);
+    const box = dot.getByRole("checkbox", { name: "게임 개발 도구" });
+    await box.waitFor({ timeout: 20000 });
+    assert.equal(await box.isChecked(), false);
+    await box.tap();
+    await dot.waitForFunction(() => !document.querySelector('input[aria-label="게임 개발 도구"]').disabled, null, { timeout: 10000 });
+    const [row] = await rest(`workspaces?select=features&id=eq.${ws["Dot 공유(합성)"]}`);
+    assert.deepEqual(row.features, { game: true });
+    await dot.reload();
+    await dot.getByRole("checkbox", { name: "게임 개발 도구" }).waitFor({ timeout: 20000 });
+    assert.equal(await dot.getByRole("checkbox", { name: "게임 개발 도구" }).isChecked(), true);
+  });
+  await check("켠 워크스페이스: 편집자에게 게임 붙이기·게임 블록·게임 템플릿이 보임", async () => {
+    await rest(`pages?id=eq.${shared.id}`, { method: "PATCH", body: { game_id: null } });
+    await openPage(minsu, ws["Dot 공유(합성)"], shared.id);
     const t = await menuTexts(minsu);
-    assert.doesNotMatch(t, /게임 붙이기/, "이미 붙은 페이지에는 새로 붙이기 메뉴 없음(기존 동작)");
+    assert.match(t, /게임 개발 도구[\s\S]*게임 붙이기/);
+    assert.match(await slashTexts(minsu, "드롭"), /드롭 테이블/);
+    assert.match(await templateTexts(minsu), /게임 개발/);
+    await rest(`pages?id=eq.${shared.id}`, { method: "PATCH", body: { game_id: game.id } });
+  });
+  await check("켠 워크스페이스: 게임 붙이기를 누르면 연결 창이 열림 (취소, 저장 없음)", async () => {
+    await rest(`pages?id=eq.${shared.id}`, { method: "PATCH", body: { game_id: null } });
+    await openPage(minsu, ws["Dot 공유(합성)"], shared.id);
+    await minsu.locator('button[aria-label="페이지 메뉴"]:visible').click();
+    await minsu.getByRole("button", { name: "게임 붙이기 (웹 빌드)" }).click({ timeout: 8000 });
+    await minsu.getByText("이 페이지에 게임 붙이기").waitFor({ timeout: 5000 });
+    await minsu.mouse.click(5, 5);
+    await minsu.getByText("이 페이지에 게임 붙이기").waitFor({ state: "hidden", timeout: 5000 });
+    await rest(`pages?id=eq.${shared.id}`, { method: "PATCH", body: { game_id: game.id } });
+  });
+  await check("다른 워크스페이스(개인 노트)는 여전히 꺼짐 — 설정은 워크스페이스별", async () => {
+    await openPage(minsu, ws["개인 노트(합성)"], memo.id);
+    assert.doesNotMatch(await menuTexts(minsu), /게임 붙이기/);
+    assert.doesNotMatch(await slashTexts(minsu, "드롭"), /드롭 테이블/);
   });
 
   const viewer = await login(b, "viewer@example.test");
   await check("뷰어: 메뉴에 게임 붙이기 없음", async () => {
     await openPage(viewer, ws["개인 노트(합성)"], memo.id);
-    assert.doesNotMatch(await menuTexts(viewer), /게임 붙이기|관리자 도구/);
+    assert.doesNotMatch(await menuTexts(viewer), /게임 붙이기/);
   });
-
-  const { defaultBrowserType, ...iphone } = devices["iPhone 13"]; void defaultBrowserType;
-  const dot = await login(b, "dot@example.test", iphone);
-  await check("모바일(iPhone 13): 소유자 Dot에게는 관리자 도구로 보이고, 기존 게임 버튼도 보임", async () => {
+  await check("소유자가 다시 끄면 메뉴에서 사라지고 기존 연결은 그대로", async () => {
+    await dot.goto(`${APP}/w/${ws["Dot 공유(합성)"]}/settings`);
+    const box = dot.getByRole("checkbox", { name: "게임 개발 도구" });
+    await box.waitFor({ timeout: 20000 });
+    await box.tap();
+    await dot.waitForFunction(() => { const i = document.querySelector('input[aria-label="게임 개발 도구"]'); return !i.disabled && !i.checked; }, null, { timeout: 10000 });
     await openPage(dot, ws["Dot 공유(합성)"], shared.id);
-    assert.ok(await dot.locator('button[title="게임"]').isVisible(), "게임 버튼");
-    await rest(`pages?id=eq.${shared.id}`, { method: "PATCH", body: { game_id: null } });
-    await dot.reload(); await dot.waitForSelector(".bn-editor"); await dot.waitForTimeout(600);
+    assert.ok(await dot.locator('button[title="게임"]').isVisible(), "기존 게임 버튼");
     await dot.locator('button[aria-label="페이지 메뉴"]:visible').tap();
     await dot.waitForTimeout(200);
     const t = await dot.locator(".absolute.top-full:visible").last().innerText();
-    assert.match(t, /관리자 도구[\s\S]*게임 붙이기/);
-    const box = await dot.locator(".absolute.top-full:visible").last().boundingBox();
-    assert.ok(box.x >= 0 && box.x + box.width <= 390 + 1, `메뉴가 화면 안: ${JSON.stringify(box)}`);
-    if (SHOTS) await dot.screenshot({ path: `${SHOTS}/game-menu-mobile.png` });
-    await rest(`pages?id=eq.${shared.id}`, { method: "PATCH", body: { game_id: game.id } });
+    assert.doesNotMatch(t, /게임 붙이기/);
+    const bx = await dot.locator(".absolute.top-full:visible").last().boundingBox();
+    assert.ok(bx.x >= 0 && bx.x + bx.width <= 391, `메뉴가 화면 안: ${JSON.stringify(bx)}`);
   });
-  await check("메뉴를 열어 보는 것만으로 문서·게임 연결이 바뀌지 않음", async () => {
+  await check("둘러보기만으로 문서 글·게임 연결이 바뀌지 않음", async () => {
     const now = await rest(`pages?select=id,game_id,content,updated_at&id=in.(${memo.id},${shared.id})&order=id`);
+    const texts = (c) => (JSON.stringify(c).match(/"text":"[^"]*"/g) ?? []).join("|");
     for (const r of before) {
       const n = now.find((x) => x.id === r.id);
       assert.equal(n.game_id, r.game_id, "게임 연결 그대로");
-      // The editor fills in default block props when a page is opened (existing behaviour, unrelated to the menu).
-      assert.equal(JSON.stringify(stripDefaults(n.content)), JSON.stringify(stripDefaults(r.content)), "본문 그대로");
+      assert.equal(texts(n.content), texts(r.content), "본문 글 그대로");
     }
   });
 

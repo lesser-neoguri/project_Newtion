@@ -283,12 +283,12 @@ export function PageView({ pageId }: { pageId: string }) {
                   <Trash2 size={14} /> 휴지통으로 이동
                 </MenuItem>
               )}
-              {/* Game builds are a niche tool: not in the default menu. Workspace owners (관리자) can still
-                  attach one; pages that already have a game keep their game button and panel for everyone. */}
-              {ws.role === "owner" && editable && !inBranch && page.kind !== "database" && !page.game_id && (
+              {/* Game builds are a niche tool: only in workspaces where an owner turned game tools on
+                  (설정 → 게임 개발 도구). Pages that already have a game keep their game button and panel. */}
+              {ws.gameMode && editable && !inBranch && page.kind !== "database" && !page.game_id && (
                 <>
                   <div className="my-1 border-t border-line" />
-                  <div className="px-2 pb-0.5 pt-1 text-[11px] text-muted">관리자 도구</div>
+                  <div className="px-2 pb-0.5 pt-1 text-[11px] text-muted">게임 개발 도구</div>
                   <MenuItem onClick={() => { setMenu(false); setLinkingGame(true); }}>
                     <Gamepad2 size={14} /> 게임 붙이기 (웹 빌드)
                   </MenuItem>

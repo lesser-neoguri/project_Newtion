@@ -91,11 +91,14 @@ function SearchDialog() {
 }
 
 export function TemplateGallery({ parentId, onDone, compact }: { parentId: string | null; onDone?: () => void; compact?: boolean }) {
-  const { sb, me, workspace, canEdit, upsertPageLocal } = useWorkspace();
+  const { sb, me, workspace, canEdit, upsertPageLocal, gameMode } = useWorkspace();
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Template>(TEMPLATES[0]);
-  const categories = useMemo(() => [...new Set(TEMPLATES.map((t) => t.category))], []);
+  // Game-dev templates only where an owner turned game tools on; general templates first.
+  const list = useMemo(() => TEMPLATES.filter((t) => gameMode || t.category === "기본")
+    .sort((a, b) => Number(a.category !== "기본") - Number(b.category !== "기본")), [gameMode]);
+  const [selected, setSelected] = useState<Template>(list[0]);
+  const categories = useMemo(() => [...new Set(list.map((t) => t.category))], [list]);
 
   async function use(t: Template) {
     if (!canEdit) return;
@@ -115,7 +118,7 @@ export function TemplateGallery({ parentId, onDone, compact }: { parentId: strin
   if (compact) {
     return (
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {TEMPLATES.map((t) => (
+        {list.map((t) => (
           <button key={t.id} disabled={!!busy || !canEdit} onClick={() => use(t)}
             className="rounded-lg border border-line p-4 text-left transition hover:bg-hover disabled:opacity-60">
             <div className="flex items-center gap-2 font-semibold">
@@ -135,7 +138,7 @@ export function TemplateGallery({ parentId, onDone, compact }: { parentId: strin
         {categories.map((c) => (
           <div key={c} className="mb-3">
             <div className="px-2 py-1 text-xs font-semibold text-muted">{c}</div>
-            {TEMPLATES.filter((t) => t.category === c).map((t) => (
+            {list.filter((t) => t.category === c).map((t) => (
               <button key={t.id} onClick={() => setSelected(t)}
                 className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm ${selected.id === t.id ? "bg-hover font-medium" : "hover:bg-hover"}`}>
                 <span>{t.page.icon}</span>

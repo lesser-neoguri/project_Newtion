@@ -14,6 +14,8 @@ export interface Workspace {
   icon: string;
   created_by: string;
   home_page_id?: string | null;
+  /** Opt-in tools, switched by owners. Missing (column not there yet) or {} = all off. */
+  features?: { game?: boolean } | null;
 }
 
 export interface Member {

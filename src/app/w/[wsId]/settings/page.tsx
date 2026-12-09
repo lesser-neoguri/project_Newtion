@@ -24,6 +24,8 @@ export default function SettingsPage() {
   const [invites, setInvites] = useState<Invite[]>([]);
   const [displayName, setDisplayName] = useState(me.display_name);
   const [msg, setMsg] = useState<string | null>(null);
+  const [gameOn, setGameOn] = useState<boolean | null>(null);
+  const [gameBusy, setGameBusy] = useState(false);
 
   const loadInvites = async () => {
     const { data } = await sb.from("workspace_invites").select("*").eq("workspace_id", workspace.id).order("created_at");
@@ -92,6 +94,28 @@ export default function SettingsPage() {
               }}>저장</button>
             )}
           </div>
+        </section>
+
+        <section className={card}>
+          <h2 className="mb-1 font-semibold">추가 도구</h2>
+          <p className="mb-3 text-xs text-muted">기본은 모두 꺼져 있어요. 소유자만 켜고 끌 수 있고, 켜면 이 워크스페이스의 편집자 모두에게 보여요.</p>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5" disabled={!isOwner || gameBusy} checked={gameOn ?? workspace.features?.game === true}
+              aria-label="게임 개발 도구"
+              onChange={async (e) => {
+                const on = e.target.checked;
+                setGameOn(on); setGameBusy(true);
+                const { error } = await sb.from("workspaces")
+                  .update({ features: { ...(workspace.features ?? {}), game: on } }).eq("id", workspace.id);
+                if (error) alert("바꾸지 못했어요: " + error.message);
+                await reloadWorkspace();
+                setGameOn(null); setGameBusy(false);
+              }} />
+            <span>
+              <b className="font-medium">게임 개발 도구</b>
+              <span className="block text-xs text-muted">/ 메뉴의 게임 블록, 게임 개발 템플릿, 페이지 메뉴의 &ldquo;게임 붙이기&rdquo;. 꺼도 이미 쓴 게임 블록과 연결된 게임은 그대로 보여요.</span>
+            </span>
+          </label>
         </section>
 
         <section className={card}>
