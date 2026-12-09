@@ -365,7 +365,8 @@ export function PageView({ pageId }: { pageId: string }) {
             )}
 
             {/* Title */}
-            <TitleArea value={inBranch ? br.branch?.title ?? page.title : page.title} editable={editable && !inBranch} onChange={onTitle} />
+            <TitleArea value={inBranch ? br.branch?.title ?? page.title : page.title} editable={editable && !inBranch} onChange={onTitle}
+              onEnter={() => focusBodyStart(editor)} />
 
             {/* Row properties */}
             {page.kind === "row" && schemaForRow && (
@@ -491,7 +492,7 @@ function useIsDesktop() {
   return desk;
 }
 
-function TitleArea({ value, editable, onChange }: { value: string; editable: boolean; onChange: (v: string) => void }) {
+function TitleArea({ value, editable, onChange, onEnter }: { value: string; editable: boolean; onChange: (v: string) => void; onEnter?: () => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = ref.current;
@@ -504,6 +505,14 @@ function TitleArea({ value, editable, onChange }: { value: string; editable: boo
       readOnly={!editable}
       value={value}
       onChange={(e) => onChange(e.target.value.replace(/\n/g, ""))}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter") return;
+        e.preventDefault(); // titles are one line
+        // Korean/Japanese IME: Enter that confirms a composition must not leave the title.
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        if (!e.shiftKey) onEnter?.();
+      }}
+      aria-label="페이지 제목"
       placeholder="제목 없음"
       className="page-title mb-2 mt-3 w-full resize-none overflow-hidden bg-transparent text-3xl font-bold leading-tight outline-none md:text-4xl placeholder:text-foreground/20"
     />
@@ -570,4 +579,20 @@ function SubPages({ editor, childPages, canEdit }: { editor: BlockNoteEditor | n
       </div>
     </div>
   );
+}
+
+/**
+ * Put the caret at the first place you can type in the body. If the body starts with a block you
+ * can't type into (calendar, page grid, image, table…), an empty paragraph is added above it.
+ */
+export function focusBodyStart(editor: BlockNoteEditor | null) {
+  if (!editor || !editor.isEditable) return;
+  const first = editor.document[0];
+  let targetId = first?.id;
+  if (!first || !Array.isArray(first.content)) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    targetId = editor.insertBlocks([{ type: "paragraph" } as any], first, "before")[0].id;
+  }
+  editor.setTextCursorPosition(targetId, "start");
+  editor.focus();
 }

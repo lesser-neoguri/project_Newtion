@@ -433,3 +433,9 @@ select.nb-field { border-color: var(--border); padding: 1px 2px; }
   .bn-block-content[data-content-type="codeBlock"] > pre,
   .bn-block-content[data-content-type="codeBlock"] > pre code { white-space: pre !important; overflow-wrap: normal; word-break: normal; }
 }
+
+/* Shift-held shortcut hints under the selection toolbar */
+.shortcut-hints { position: fixed; z-index: 60; width: 300px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--background); box-shadow: 0 8px 24px rgba(0,0,0,.12); font-size: 12px; pointer-events: none; }
+.shortcut-hints-group { color: var(--muted); font-size: 11px; margin: 4px 0 2px; }
+.shortcut-hints-row { display: flex; justify-content: space-between; align-items: center; padding: 1px 0; }
+.shortcut-hints kbd { display: inline-block; min-width: 18px; margin-left: 3px; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; font: 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }

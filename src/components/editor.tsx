@@ -21,6 +21,7 @@ import { withCollaboration, YjsThreadStore } from "@blocknote/core/yjs";
 import { CommentsExtension, DefaultThreadStoreAuth } from "@blocknote/core/comments";
 import { useWorkspace } from "./workspace-context";
 import { newtionSchema, slashItems } from "./blocks/schema";
+import { ShortcutHints } from "./shortcut-hints";
 import { ko } from "@blocknote/core/locales";
 import type { BlockNoteEditor, PartialBlock } from "@blocknote/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -480,6 +481,7 @@ function EditorInner({
       className="min-h-[40vh] pb-32 md:-mx-[54px]"
     >
       <SuggestionMenuController triggerCharacter="/" getItems={(q) => slashItems(editor, q, pageCtx)} />
+      {!coarse && editable && <ShortcutHints />}
       {coarse ? (
         // Phones: always dock the toolbar above the keyboard instead of floating over the selection.
         <MobileFormattingToolbarController formattingToolbar={toolbar} />
