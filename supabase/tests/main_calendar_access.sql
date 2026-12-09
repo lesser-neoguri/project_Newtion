@@ -1,4 +1,4 @@
--- Allow/deny regression for the main calendar (migration 20261211000000_main_calendar.sql).
+-- Allow/deny regression for the main calendar (migration 20261209070554_main_calendar.sql).
 -- LOCAL stack + synthetic fixture only; everything is rolled back.
 --   docker exec -i supabase_db_<stack> psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/main_calendar_access.sql
 \set ON_ERROR_STOP 1

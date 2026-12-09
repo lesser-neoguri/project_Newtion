@@ -1,7 +1,7 @@
 /**
  * Places on calendar events, opened in Google Maps / Apple Maps as plain external links.
  *
- * Rules (also enforced in the DB for the main calendar, see 20261213000000_event_location.sql):
+ * Rules (also enforced in the DB for the main calendar, see 20261209070616_event_location.sql):
  * - A pasted link is accepted only if it is HTTPS on an explicit map host + path (allowlist below).
  *   No userinfo, no port, no whitespace/backslashes, at most 2048 characters.
  * - Nothing here fetches anything. The server never calls a user-supplied URL (no previews, no

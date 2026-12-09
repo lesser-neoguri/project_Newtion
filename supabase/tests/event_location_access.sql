@@ -1,4 +1,4 @@
--- Allow/deny regression for places on main-calendar events (migration 20261213000000_event_location.sql).
+-- Allow/deny regression for places on main-calendar events (migration 20261209070616_event_location.sql).
 -- LOCAL stack + synthetic fixture + synthetic places only; everything is rolled back.
 --   docker exec -i supabase_db_<stack> psql -U postgres -v ON_ERROR_STOP=1 < supabase/tests/event_location_access.sql
 \set ON_ERROR_STOP 1
