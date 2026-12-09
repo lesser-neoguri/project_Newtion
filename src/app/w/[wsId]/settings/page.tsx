@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useWorkspace } from "@/components/workspace-context";
 import { Avatar } from "@/components/ui";
 import { ClaudeConnect } from "@/components/claude-connect";
+import { AiUsagePanel } from "@/components/ai-usage-panel";
 import type { Role } from "@/lib/types";
 
 const ROLE_LABEL: Record<Role, string> = { owner: "소유자", editor: "편집자", viewer: "뷰어" };
@@ -116,6 +117,11 @@ export default function SettingsPage() {
               <span className="block text-xs text-muted">/ 메뉴의 게임 블록, 게임 개발 템플릿, 페이지 메뉴의 &ldquo;게임 붙이기&rdquo;. 꺼도 이미 쓴 게임 블록과 연결된 게임은 그대로 보여요.</span>
             </span>
           </label>
+        </section>
+
+        <section className={card}>
+          <h2 className="mb-1 font-semibold">AI 사용량</h2>
+          <AiUsagePanel sb={sb} />
         </section>
 
         <section className={card}>

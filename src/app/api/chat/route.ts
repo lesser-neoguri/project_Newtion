@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { recordAiUsage } from "@/lib/ai-usage";
 import { supabaseServer } from "@/lib/supabase/server";
 import { blocksToText, propValueToText } from "@/lib/doc-text";
 import type { DbSchema, PropValue } from "@/lib/types";
@@ -205,6 +206,7 @@ export async function POST(req: Request) {
           }
         }
         const final = await s.finalMessage();
+        await recordAiUsage(sb, "chat", final, workspaceId);
         if (final.stop_reason === "refusal") {
           controller.enqueue(encoder.encode("\n\n(이 질문에는 답변할 수 없습니다.)"));
         } else if (final.stop_reason === "max_tokens") {

@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { recordAiUsage } from "@/lib/ai-usage";
 import { z } from "zod";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -113,6 +114,7 @@ export async function POST(req: Request) {
       messages: [{ role: "user", content: userText }],
     });
     const final = await stream.finalMessage();
+    await recordAiUsage(sb, "tidy", final, page.workspace_id);
 
     if (final.stop_reason === "refusal") return fail(422, "이 문서는 정리할 수 없습니다 (요청 거절).");
     if (final.stop_reason === "max_tokens") return fail(422, "문서가 길어 결과가 잘렸습니다. 문서를 나눠서 정리해 주세요.");
