@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  ChevronDown, ChevronRight, ChevronsUpDown, ChevronUp, FileText, Home, LayoutTemplate, LogOut, MoreHorizontal, Plus, Search,
+  ChevronRight, ChevronsUpDown, FileText, GripVertical, Home, LayoutTemplate, LogOut, MoreHorizontal, Plus, Search,
   Settings, Sparkles, Star, Table2, Trash2, PanelLeftClose, Check, MessageCircle,
 } from "lucide-react";
 import { askAboutPage } from "@/lib/ai-hub";
@@ -297,21 +297,39 @@ function TreeItem({
 }
 
 /**
- * My workspaces in my own order. Mouse: drag a row. Keyboard: ↑/↓ moves focus, Alt+↑/↓ moves the
+ * My workspaces in my own order. Drag a row (mouse) or its grip (touch): the list reorders live
+ * while dragging and the order is saved on release. Keyboard: ↑/↓ moves focus, Alt+↑/↓ moves the
  * focused workspace (saved per user), Enter opens it.
  */
 function WorkspaceList({ onOpen }: { onOpen: (id: string) => void }) {
   const { workspaces, workspace, reorderWorkspaces } = useWorkspace();
-  const [dragId, setDragId] = useState<string | null>(null);
   const [announce, setAnnounce] = useState("");
-  const rows = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const rows = useRef<Map<string, HTMLElement>>(new Map());
   const ids = workspaces.map((w) => w.id);
-  const focus = (id: string | undefined) => { if (id) requestAnimationFrame(() => rows.current.get(id)?.focus()); };
+  // While dragging: the live order shown on screen (saved once the pointer is released).
+  const [drag, setDrag] = useState<{ id: string; order: string[] } | null>(null);
+  const shown = drag ? drag.order.map((id) => workspaces.find((w) => w.id === id)!).filter(Boolean) : workspaces;
+  const shownIds = shown.map((w) => w.id);
+  const focus = (id: string | undefined) => { if (id) requestAnimationFrame(() => rows.current.get(id)?.querySelector<HTMLElement>("[role=option]")?.focus()); };
   // React moves the row's DOM node when the order changes, which drops focus — restore it after render.
   const keepFocus = useRef<string | null>(null);
-  const order = ids.join(",");
+  const order = shownIds.join(",");
   useEffect(() => {
-    if (keepFocus.current) { rows.current.get(keepFocus.current)?.focus(); keepFocus.current = null; }
+    if (keepFocus.current) { focus(keepFocus.current); keepFocus.current = null; }
+  }, [order]);
+
+  // Rows slide to their new place instead of jumping (FLIP).
+  const tops = useRef<Map<string, number>>(new Map());
+  useLayoutEffect(() => {
+    rows.current.forEach((el, id) => {
+      const top = el.getBoundingClientRect().top;
+      const prev = tops.current.get(id);
+      tops.current.set(id, top);
+      if (prev == null || prev === top) return;
+      el.style.transition = "none";
+      el.style.transform = `translateY(${prev - top}px)`;
+      requestAnimationFrame(() => { el.style.transition = "transform 120ms ease"; el.style.transform = ""; });
+    });
   }, [order]);
 
   const move = (id: string, delta: number) => {
@@ -323,52 +341,89 @@ function WorkspaceList({ onOpen }: { onOpen: (id: string) => void }) {
     setAnnounce(`${w?.name ?? ""} ${next.indexOf(id) + 1}번째로 이동`);
   };
 
+  // Pointer drag. A press becomes a drag after a few pixels of movement; until then it's a click.
+  const dragRef = useRef<{ id: string; startY: number; started: boolean; order: string[] } | null>(null);
+  const swallowClick = useRef(false);
+  const startPress = (e: React.PointerEvent, id: string) => {
+    if (workspaces.length < 2 || (e.pointerType === "mouse" && e.button !== 0)) return;
+    dragRef.current = { id, startY: e.clientY, started: false, order: ids };
+    const onMove = (ev: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      if (!d.started) {
+        if (Math.abs(ev.clientY - d.startY) < 4) return;
+        d.started = true;
+        setDrag({ id: d.id, order: d.order });
+      }
+      ev.preventDefault();
+      // Where the dragged row goes: after every other row whose middle is above the pointer.
+      const others = d.order.filter((x) => x !== d.id);
+      const at = others.filter((x) => {
+        const r = rows.current.get(x)?.getBoundingClientRect();
+        return r ? r.top + r.height / 2 < ev.clientY : false;
+      }).length;
+      const next = [...others.slice(0, at), d.id, ...others.slice(at)];
+      if (next.join(",") !== d.order.join(",")) { d.order = next; setDrag({ id: d.id, order: next }); }
+    };
+    const finish = (commit: boolean) => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      window.removeEventListener("keydown", onKey, true);
+      const d = dragRef.current;
+      dragRef.current = null;
+      setDrag(null);
+      if (!d?.started) return;
+      swallowClick.current = true; // the click that ends a drag doesn't open the workspace
+      setTimeout(() => { swallowClick.current = false; }, 0);
+      if (commit && d.order.join(",") !== ids.join(",")) {
+        void reorderWorkspaces(d.order);
+        const w = workspaces.find((x) => x.id === d.id);
+        setAnnounce(`${w?.name ?? ""} ${d.order.indexOf(d.id) + 1}번째로 이동`);
+      }
+    };
+    const onUp = () => finish(true);
+    const onCancel = () => finish(false);
+    const onKey = (ev: KeyboardEvent) => { if (ev.key === "Escape" && dragRef.current?.started) { ev.preventDefault(); ev.stopPropagation(); finish(false); } };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("keydown", onKey, true);
+  };
+
   return (
-    <div role="listbox" aria-label="워크스페이스 (Alt+화살표로 순서 변경)">
-      {workspaces.map((w, i) => (
-        <div key={w.id} role="presentation" className="nb-ws-row group flex items-center gap-0.5">
-        <button role="option" aria-selected={w.id === workspace.id}
+    <div role="listbox" aria-label="워크스페이스 (끌거나 Alt+화살표로 순서 변경)" className={drag ? "select-none" : undefined}>
+      {shown.map((w, i) => (
+        <div key={w.id} role="presentation" data-ws-row={w.id}
           ref={(el) => { if (el) rows.current.set(w.id, el); else rows.current.delete(w.id); }}
-          draggable
-          onDragStart={(e) => { setDragId(w.id); e.dataTransfer.effectAllowed = "move"; }}
-          onDragOver={(e) => { if (dragId && dragId !== w.id) e.preventDefault(); }}
-          onDrop={(e) => {
-            e.preventDefault();
-            if (!dragId || dragId === w.id) return;
-            const rest = ids.filter((x) => x !== dragId);
-            rest.splice(rest.indexOf(w.id) + (ids.indexOf(dragId) < i ? 1 : 0), 0, dragId);
-            void reorderWorkspaces(rest);
-            setDragId(null);
-          }}
-          onDragEnd={() => setDragId(null)}
-          onClick={() => onOpen(w.id)}
-          onKeyDown={(e) => {
-            if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-            e.preventDefault();
-            const d = e.key === "ArrowUp" ? -1 : 1;
-            if (e.altKey) move(w.id, d);
-            else focus(ids[i + d]);
-          }}
-          className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-hover focus:bg-hover focus:outline-none ${dragId === w.id ? "opacity-40" : ""}`}>
-          <span>{w.icon}</span>
-          <span className="truncate">{w.name}</span>
-          {w.id === workspace.id && <Check size={14} className="ml-auto shrink-0" />}
-        </button>
-        {workspaces.length > 1 && (
-          <span className="nb-ws-move flex shrink-0">
-            {/* Touch screens can't drag or press Alt: tap these. Keyboard users have Alt+↑/↓. */}
-            <button type="button" tabIndex={-1} aria-label={`${w.name} 위로 이동`} disabled={i === 0}
-              onClick={() => move(w.id, -1)}><ChevronUp size={14} /></button>
-            <button type="button" tabIndex={-1} aria-label={`${w.name} 아래로 이동`} disabled={i === workspaces.length - 1}
-              onClick={() => move(w.id, 1)}><ChevronDown size={14} /></button>
-          </span>
-        )}
+          className={`nb-ws-row relative flex items-center rounded ${drag?.id === w.id ? "z-10 bg-hover shadow-md" : ""}`}>
+          {workspaces.length > 1 && (
+            // Touch: drag by this grip (a swipe elsewhere still scrolls). Mouse can drag the whole row.
+            <span className="nb-ws-grip" aria-hidden onPointerDown={(e) => { e.stopPropagation(); startPress(e, w.id); }}>
+              <GripVertical size={14} />
+            </span>
+          )}
+          <button role="option" aria-selected={w.id === workspace.id}
+            onPointerDown={(e) => { if (e.pointerType === "mouse") startPress(e, w.id); }}
+            onClick={() => { if (!swallowClick.current) onOpen(w.id); }}
+            onKeyDown={(e) => {
+              if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+              e.preventDefault();
+              const d = e.key === "ArrowUp" ? -1 : 1;
+              if (e.altKey) move(w.id, d);
+              else focus(shownIds[i + d]);
+            }}
+            className={`flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-sm hover:bg-hover focus:bg-hover focus:outline-none ${drag ? "cursor-grabbing" : ""}`}>
+            <span>{w.icon}</span>
+            <span className="truncate">{w.name}</span>
+            {w.id === workspace.id && <Check size={14} className="ml-auto shrink-0" />}
+          </button>
         </div>
       ))}
       {workspaces.length > 1 && (
         <div className="px-2 pt-0.5 text-[11px] text-muted">
-          <span className="nb-ws-hint-fine">끌기 · ↑↓ 버튼 · Alt+↑↓로 순서 변경</span>
-          <span className="nb-ws-hint-touch">↑↓ 버튼으로 순서 변경</span>
+          <span className="nb-ws-hint-fine">끌어서 · Alt+↑↓로 순서 변경</span>
+          <span className="nb-ws-hint-touch">⋮⋮ 손잡이를 끌어서 순서 변경</span>
         </div>
       )}
       <span className="sr-only" aria-live="polite">{announce}</span>
