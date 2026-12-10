@@ -1,6 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { GripVertical } from "lucide-react";
 import { AddBlockButton, DragHandleButton, SideMenu, useBlockNoteEditor, useExtensionState } from "@blocknote/react";
 import { SideMenuExtension } from "@blocknote/core/extensions";
 import type { Node as PMNode } from "prosemirror-model";
@@ -57,6 +59,68 @@ function dropTarget(root: HTMLElement, dragged: HTMLElement | null, y: number) {
   return best;
 }
 
+/** Highlights the block being dragged. */
+function DraggingStyle({ id }: { id: string | null }) {
+  if (!id) return null;
+  return <style>{`.bn-block-outer[data-id="${CSS.escape(id)}"] > .bn-block .bn-block-content { background: var(--hover); border-radius: 4px; box-shadow: 0 1px 6px rgb(0 0 0 / .12); }`}</style>;
+}
+
+/**
+ * Starts a live drag of block `id` from a pointer press: after a few pixels of movement the block
+ * jumps into place as the pointer passes other blocks (auto-scrolling near the edges) until release.
+ */
+function beginBlockDrag(
+  editor: Transactable & { domElement?: HTMLElement | null },
+  id: string,
+  startY: number,
+  hooks: { onStart?: () => void; onMove?: () => void; onEnd?: (moved: boolean) => void } = {},
+) {
+  let started = false;
+  let lastY = startY;
+  let scrollTimer: ReturnType<typeof setInterval> | undefined;
+  const root = () => editor.domElement;
+  const blockEl = () => root()?.querySelector<HTMLElement>(`.bn-block-outer[data-id="${CSS.escape(id)}"]`) ?? null;
+  const step = () => {
+    const r = root();
+    if (!r) return;
+    const t = dropTarget(r, blockEl(), lastY);
+    if (t) moveBlock(editor, id, t.id, t.place);
+    hooks.onMove?.();
+  };
+  // Near the top/bottom of the page's scroll area, keep scrolling (and keep moving the block).
+  const autoScroll = () => {
+    const scroller = root()?.closest(".overflow-y-auto") as HTMLElement | null;
+    if (!scroller) return;
+    const box = scroller.getBoundingClientRect();
+    const top = Math.max(box.top, 0), bottom = Math.min(box.bottom, window.visualViewport?.height ?? window.innerHeight);
+    const dy = lastY < top + 48 ? -12 : lastY > bottom - 48 ? 12 : 0;
+    if (dy) { scroller.scrollBy({ top: dy }); step(); }
+  };
+  const onMove = (ev: PointerEvent) => {
+    lastY = ev.clientY;
+    if (!started) {
+      if (Math.abs(ev.clientY - startY) < 4) return;
+      started = true;
+      document.body.classList.add("nb-block-dragging");
+      scrollTimer = setInterval(autoScroll, 30);
+      hooks.onStart?.();
+    }
+    ev.preventDefault();
+    step();
+  };
+  const finish = () => {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", finish);
+    window.removeEventListener("pointercancel", finish);
+    clearInterval(scrollTimer);
+    if (started) document.body.classList.remove("nb-block-dragging");
+    hooks.onEnd?.(started);
+  };
+  window.addEventListener("pointermove", onMove, { passive: false });
+  window.addEventListener("pointerup", finish);
+  window.addEventListener("pointercancel", finish);
+}
+
 /**
  * BlockNote's drag handle (click still opens its menu), but dragging moves the block live: it jumps
  * into place as the pointer passes other blocks, instead of moving only on drop.
@@ -70,52 +134,15 @@ function LiveDragHandle() {
   const start = (e: React.PointerEvent) => {
     if (!block || e.button !== 0 || !editor.isEditable) return;
     const id = block.id;
-    const startY = e.clientY;
-    let started = false;
-    let lastY = startY;
-    let scrollTimer: ReturnType<typeof setInterval> | undefined;
-    const root = () => editor.domElement;
-    const blockEl = () => root()?.querySelector<HTMLElement>(`.bn-block-outer[data-id="${CSS.escape(id)}"]`) ?? null;
-    const step = () => {
-      const r = root();
-      if (!r) return;
-      const t = dropTarget(r, blockEl(), lastY);
-      if (t) moveBlock(editor, id, t.id, t.place);
-    };
-    // Near the top/bottom of the page's scroll area, keep scrolling (and keep moving the block).
-    const autoScroll = () => {
-      const scroller = root()?.closest(".overflow-y-auto") as HTMLElement | null;
-      if (!scroller) return;
-      const box = scroller.getBoundingClientRect();
-      const dy = lastY < box.top + 48 ? -12 : lastY > box.bottom - 48 ? 12 : 0;
-      if (dy) { scroller.scrollBy({ top: dy }); step(); }
-    };
-    const onMove = (ev: PointerEvent) => {
-      lastY = ev.clientY;
-      if (!started) {
-        if (Math.abs(ev.clientY - startY) < 4) return;
-        started = true;
-        setDragging(id);
-        document.body.classList.add("nb-block-dragging");
-        scrollTimer = setInterval(autoScroll, 30);
-      }
-      ev.preventDefault();
-      step();
-    };
-    const finish = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("pointercancel", finish);
-      clearInterval(scrollTimer);
-      if (!started) return;
-      document.body.classList.remove("nb-block-dragging");
-      setDragging(null);
-      swallowClick.current = true; // the click ending a drag doesn't open the handle's menu
-      setTimeout(() => { swallowClick.current = false; }, 0);
-    };
-    window.addEventListener("pointermove", onMove, { passive: false });
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", finish);
+    beginBlockDrag(editor, id, e.clientY, {
+      onStart: () => setDragging(id),
+      onEnd: (moved) => {
+        if (!moved) return;
+        setDragging(null);
+        swallowClick.current = true; // the click ending a drag doesn't open the handle's menu
+        setTimeout(() => { swallowClick.current = false; }, 0);
+      },
+    });
   };
 
   return (
@@ -127,7 +154,7 @@ function LiveDragHandle() {
       onClickCapture={(e) => { if (swallowClick.current) { e.preventDefault(); e.stopPropagation(); } }}
     >
       <DragHandleButton />
-      {dragging && <style>{`.bn-block-outer[data-id="${CSS.escape(dragging)}"] > .bn-block .bn-block-content { background: var(--hover); border-radius: 4px; box-shadow: 0 1px 6px rgb(0 0 0 / .12); }`}</style>}
+      <DraggingStyle id={dragging} />
     </span>
   );
 }
@@ -139,5 +166,95 @@ export function LiveSideMenu() {
       <AddBlockButton />
       <LiveDragHandle />
     </SideMenu>
+  );
+}
+
+const contentOf = (outer: Element) =>
+  outer.querySelector<HTMLElement>(":scope > .bn-block > .bn-block-content, :scope > .bn-block > .react-renderer > .bn-block-content");
+
+/**
+ * Phones and tablets (no side menu): tapping a block shows a grip at its left edge; drag the grip
+ * with a finger and the block moves live, as with the mouse. The grip hides while typing.
+ */
+export function TouchBlockGrip() {
+  const editor = useBlockNoteEditor();
+  const [active, setActive] = useState<string | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+
+  const measure = useCallback(() => {
+    const id = activeRef.current;
+    const el = id ? editor.domElement?.querySelector(`.bn-block-outer[data-id="${CSS.escape(id)}"]`) : null;
+    const content = el ? contentOf(el) : null;
+    const r = content?.getBoundingClientRect();
+    if (!r || !r.height) { setPos(null); return; }
+    // In the page margin beside the first line (phones have ~16px there), not over the text.
+    const line = Math.min(r.height, 40);
+    setPos({ left: Math.max(0, r.left - 18), top: r.top + line / 2 - 20 });
+  }, [editor]);
+
+  // Which block was tapped last (text or Newtion's own blocks); typing hides the grip.
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (e.pointerType === "mouse" || (e.target as Element | null)?.closest?.(".nb-touch-grip")) return;
+      const root = editor.domElement;
+      const outer = (e.target as Element | null)?.closest?.(".bn-block-outer[data-id]") as HTMLElement | null;
+      setActive(root && outer && root.contains(outer) ? outer.dataset.id! : null);
+    };
+    const onType = (e: Event) => { if (editor.domElement?.contains(e.target as Node)) setActive(null); };
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("beforeinput", onType, true);
+    return () => { document.removeEventListener("pointerdown", onDown, true); document.removeEventListener("beforeinput", onType, true); };
+  }, [editor]);
+
+  // Follow the block: scrolling, the keyboard opening, other edits.
+  useEffect(() => {
+    if (!active) { setPos(null); return; }
+    let raf = 0;
+    const schedule = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(measure); };
+    schedule();
+    window.addEventListener("scroll", schedule, true);
+    window.addEventListener("resize", schedule);
+    window.visualViewport?.addEventListener("resize", schedule);
+    window.visualViewport?.addEventListener("scroll", schedule);
+    const off = editor.onChange(schedule);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", schedule, true);
+      window.removeEventListener("resize", schedule);
+      window.visualViewport?.removeEventListener("resize", schedule);
+      window.visualViewport?.removeEventListener("scroll", schedule);
+      off?.();
+    };
+  }, [active, editor, measure]);
+
+  if (!active || !pos || !editor.isEditable) return null;
+  return createPortal(
+    <>
+      <button
+        type="button"
+        aria-label="블록 끌어서 옮기기"
+        data-touch-block-grip={active}
+        className="nb-touch-grip"
+        style={{ left: pos.left, top: pos.top }}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          (document.activeElement as HTMLElement | null)?.blur?.(); // close the keyboard: more room to drag
+          const id = active;
+          beginBlockDrag(editor, id, e.clientY, {
+            onStart: () => setDragging(id),
+            onMove: measure,
+            onEnd: () => { setDragging(null); measure(); },
+          });
+        }}
+        onContextMenu={(e) => e.preventDefault()}
+      >
+        <GripVertical size={14} />
+      </button>
+      <DraggingStyle id={dragging} />
+    </>,
+    document.body,
   );
 }

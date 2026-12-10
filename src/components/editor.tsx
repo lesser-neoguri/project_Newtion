@@ -23,7 +23,7 @@ import { CommentsExtension, DefaultThreadStoreAuth } from "@blocknote/core/comme
 import { useWorkspace } from "./workspace-context";
 import { newtionSchema, slashItems } from "./blocks/schema";
 import { ShortcutHints } from "./shortcut-hints";
-import { LiveSideMenu } from "./live-block-drag";
+import { LiveSideMenu, TouchBlockGrip } from "./live-block-drag";
 import { ko } from "@blocknote/core/locales";
 import { BlockNoteEditor, type PartialBlock } from "@blocknote/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -558,8 +558,9 @@ function EditorInner({
       className="min-h-[40vh] pb-32 md:-mx-[54px]"
     >
       <SuggestionMenuController triggerCharacter="/" getItems={(q) => slashItems(editor, q, pageCtx)} />
-      {/* Drag handles are easy to trigger by accident on touch screens and crowd narrow pages. */}
+      {/* Touch screens: no hover side menu (easy to hit by accident, crowds narrow pages); a grip on the tapped block instead. */}
       {!coarse && <SideMenuController sideMenu={LiveSideMenu} />}
+      {coarse && editable && <TouchBlockGrip />}
       {!coarse && editable && <ShortcutHints />}
       {coarse ? (
         // Phones: always dock the toolbar above the keyboard instead of floating over the selection.

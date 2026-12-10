@@ -4,10 +4,12 @@
  * held (text blocks and Newtion's own blocks alike), another editor's open tab sees it move before the
  * drop, and the saved page has the new order with the same block ids, content and nothing doubled.
  * A click on the handle still opens its menu. Viewers get no handle.
+ * Phones (iPhone 13 emulation): tapping a block shows a grip; dragging it with a finger moves the block
+ * live the same way; typing hides the grip.
  * LOCAL Supabase + synthetic users only. Run e2e/reset-local.sh first.
  *   APP=http://localhost:3129 SB_URL=http://127.0.0.1:54321 SB_SERVICE=<local> node e2e/block-live-drag.cjs
  */
-const { chromium } = require("playwright");
+const { chromium, devices } = require("playwright");
 const assert = require("node:assert/strict");
 
 const APP = process.env.APP || "http://localhost:3129";
@@ -30,8 +32,10 @@ async function rest(p, { method = "GET", body } = {}) {
   if (!r.ok) throw new Error(`${r.status} ${t}`);
   return t ? JSON.parse(t) : null;
 }
-async function login(b, email) {
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 1000 } });
+const IPHONE = { ...devices["iPhone 13"] };
+delete IPHONE.defaultBrowserType;
+async function login(b, email, phone = false) {
+  const ctx = await b.newContext(phone ? IPHONE : { viewport: { width: 1280, height: 1000 } });
   const p = await ctx.newPage();
   p.on("pageerror", (e) => results.push(`pageerror ${e.message.slice(0, 160)}`));
   await p.goto(`${APP}/login`);
@@ -162,6 +166,74 @@ const text = (id, t, styles = {}) => ({ id, type: "paragraph", props: {}, conten
     await v.mouse.move(r.x + 20, r.y + 8);
     await v.waitForTimeout(600);
     assert.equal(await v.locator('.bn-side-menu [data-test="dragHandle"]').count(), 0);
+  });
+
+  // ---------- Phone ----------
+  const ids = (p) => p.evaluate(() => [...document.querySelectorAll(".bn-editor > .bn-block-group > .bn-block-outer")].map((e) => e.dataset.id).join());
+  const ph = await login(b, "minsu@example.test", true);
+  await ph.goto(url);
+  await ph.locator(".bn-editor", { hasText: "마 문단(합성)" }).waitFor({ timeout: 30000 });
+  await ph.waitForTimeout(1500);
+  const grip = (id) => ph.locator(`[data-touch-block-grip="${id}"]`);
+  /** Finger on the grip of `id`, moved in steps to the upper/lower part of `to`; `during` runs before lifting. */
+  async function fingerDrag(id, to, half, during) {
+    const g = await grip(id).boundingBox();
+    const t = await blockBox(ph, to);
+    const cdp = await ph.context().newCDPSession(ph);
+    const x = g.x + g.width / 2, y0 = g.y + g.height / 2, y1 = t.y + t.height * (half === "after" ? 0.8 : 0.2);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: y0 }] });
+    for (let i = 1; i <= 15; i++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y0 + ((y1 - y0) * i) / 15 }] });
+      await ph.waitForTimeout(20);
+    }
+    if (during) await during();
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await cdp.detach();
+  }
+  await check("폰: 블록을 탭하면 왼쪽에 끌기 손잡이 (화면 안, 가로 밀림 없음, 잡기 쉬운 크기)", async () => {
+    assert.equal(await ph.locator('.bn-side-menu [data-test="dragHandle"]').count(), 0, "폰에는 마우스용 메뉴 없음");
+    await ph.locator('.bn-editor [data-content-type="heading"]').tap();
+    await grip("bB").waitFor({ timeout: 5000 });
+    const g = await grip("bB").boundingBox();
+    const h = await blockBox(ph, "bB");
+    assert.ok(g.x >= 0 && g.x + g.width <= 390, `손잡이 위치 ${g.x}`);
+    assert.ok(g.width >= 18 && g.height >= 40, `손잡이 크기 ${g.width}x${g.height}`);
+    assert.ok(g.x + g.width <= h.x + 2, `손잡이가 글자를 가리지 않음 (${g.x + g.width} > ${h.x})`);
+    assert.ok(g.y < h.y + h.height && g.y + g.height > h.y, "손잡이가 그 블록 줄에");
+    assert.ok(await ph.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "가로 밀림 없음");
+  });
+  await check("폰: 손잡이를 손가락으로 끌면 끄는 동안 바로 이동, 데스크톱 편집자 화면에도 실시간", async () => {
+    const start = (await ids(ph)).split(",");
+    const last = start[start.length - 1];
+    const want = [...start.filter((x) => x !== "bB"), "bB"].join();
+    await fingerDrag("bB", last, "after", async () => {
+      assert.equal(await ids(ph), want, "놓기 전에 이미 맨 아래");
+      await m.waitForFunction((w) => [...document.querySelectorAll(".bn-editor > .bn-block-group > .bn-block-outer")].map((e) => e.dataset.id).join() === w, want, { timeout: 5000 });
+      assert.ok(await grip("bB").isVisible(), "끄는 동안 손잡이가 블록을 따라감");
+    });
+    await waitSaved(want.split(","));
+  });
+  await check("폰: 캘린더(Newtion 블록)도 탭하면 손잡이, 끌어서 맨 위로", async () => {
+    await ph.locator('.bn-editor [data-content-type="calendar"]').tap({ position: { x: 4, y: 4 } });
+    await grip("bC").waitFor({ timeout: 5000 });
+    const first = (await ids(ph)).split(",")[0];
+    const want = ["bC", ...(await ids(ph)).split(",").filter((x) => x !== "bC")].join();
+    await fingerDrag("bC", first, "before", async () => assert.equal(await ids(ph), want));
+    await waitSaved(want.split(","));
+  });
+  await check("폰: 글을 입력하면 손잡이가 사라짐", async () => {
+    await ph.locator(".bn-editor [data-content-type=paragraph]", { hasText: "라 문단(합성)" }).first().tap();
+    await grip("bD").waitFor({ timeout: 5000 });
+    await ph.keyboard.type("!");
+    await grip("bD").waitFor({ state: "detached", timeout: 3000 });
+  });
+  await check("폰 뷰어: 손잡이 없음", async () => {
+    const pv = await login(b, "viewer@example.test", true);
+    await pv.goto(url);
+    await pv.locator(".bn-editor", { hasText: "마 문단(합성)" }).waitFor({ timeout: 30000 });
+    await pv.locator('.bn-editor [data-content-type="heading"]').tap();
+    await pv.waitForTimeout(800);
+    assert.equal(await pv.locator("[data-touch-block-grip]").count(), 0);
   });
 
   await b.close();

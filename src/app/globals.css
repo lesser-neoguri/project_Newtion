@@ -399,6 +399,11 @@ select.nb-field { border-color: var(--border); padding: 1px 2px; }
 /* Dragging a block by its handle: it moves live, so no text selection or I-beam on the way */
 body.nb-block-dragging, body.nb-block-dragging * { cursor: grabbing !important; user-select: none; }
 
+/* Phones: grip on the tapped block (drag it to move the block) */
+.nb-touch-grip { position: fixed; z-index: 30; display: grid; place-items: center; width: 18px; height: 40px; border-radius: 0 6px 6px 0;
+  background: var(--background); border: 1px solid var(--border); border-left: 0; box-shadow: 0 1px 4px rgb(0 0 0 / .12);
+  color: var(--muted); touch-action: none; -webkit-touch-callout: none; user-select: none; }
+
 /* Workspace switcher: drag grip (shown on row hover on desktop; always on touch screens, where it's the drag handle) */
 .nb-ws-grip { display: grid; place-items: center; width: 16px; align-self: stretch; color: var(--muted); cursor: grab; opacity: 0; touch-action: none; transition: opacity .1s; }
 .nb-ws-row:hover .nb-ws-grip { opacity: .7; }
