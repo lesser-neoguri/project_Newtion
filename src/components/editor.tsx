@@ -10,6 +10,7 @@ import {
   FormattingToolbarController,
   SuggestionMenuController,
   MobileFormattingToolbarController,
+  SideMenuController,
   getFormattingToolbarItems,
   useBlockNoteEditor,
   useComponentsContext,
@@ -22,6 +23,7 @@ import { CommentsExtension, DefaultThreadStoreAuth } from "@blocknote/core/comme
 import { useWorkspace } from "./workspace-context";
 import { newtionSchema, slashItems } from "./blocks/schema";
 import { ShortcutHints } from "./shortcut-hints";
+import { LiveSideMenu } from "./live-block-drag";
 import { ko } from "@blocknote/core/locales";
 import { BlockNoteEditor, type PartialBlock } from "@blocknote/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -552,11 +554,12 @@ function EditorInner({
       theme={theme}
       formattingToolbar={false}
       slashMenu={false}
-      // Drag handles are easy to trigger by accident on touch screens and crowd narrow pages.
-      sideMenu={!coarse}
+      sideMenu={false}
       className="min-h-[40vh] pb-32 md:-mx-[54px]"
     >
       <SuggestionMenuController triggerCharacter="/" getItems={(q) => slashItems(editor, q, pageCtx)} />
+      {/* Drag handles are easy to trigger by accident on touch screens and crowd narrow pages. */}
+      {!coarse && <SideMenuController sideMenu={LiveSideMenu} />}
       {!coarse && editable && <ShortcutHints />}
       {coarse ? (
         // Phones: always dock the toolbar above the keyboard instead of floating over the selection.
