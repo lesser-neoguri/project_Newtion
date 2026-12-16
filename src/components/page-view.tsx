@@ -20,6 +20,7 @@ import { VersionMap, type Commit } from "./version-map";
 import { BranchBanner, useBranching } from "./branching";
 import { TocButton, TocDock, TocRail, useToc } from "./toc";
 import { GameLinkDialog, GamePanel } from "./game-panel";
+import { ReportPageContext } from "./report-viewer";
 import { PdfPanel } from "./pdf-panel";
 import { pdfHub, useOpenPdf } from "@/lib/pdf-hub";
 import type { BlockNoteEditor } from "./editor";
@@ -420,6 +421,7 @@ export function PageView({ pageId }: { pageId: string }) {
                 {/* Editor stays mounted while reviewing so Apply can write through it. */}
                 <div className={tidy.reviewing || previewVersion ? "hidden" : ""}>
                 {inBranch && !br.branch ? <Spinner /> : (
+                <ReportPageContext.Provider value={inBranch || saveState === "saving" || saveState === "error" ? null : pageId}>
                 <CollaborativeEditor
                   key={br.branch?.id ?? "main"}
                   sb={sb}
@@ -434,6 +436,7 @@ export function PageView({ pageId }: { pageId: string }) {
                   onEditor={onEditor}
                   onAskAI={tidy.attach}
                 />
+                </ReportPageContext.Provider>
                 )}
                 {page.kind === "doc" && !inBranch && (
                   <SubPages editor={editor} childPages={childPages} canEdit={editable} />

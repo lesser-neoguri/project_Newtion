@@ -62,6 +62,13 @@ export function blocksToText(blocks: unknown, depth = 0): string {
         // Newtion's custom blocks keep their data as JSON.
         out.push("```newtion-" + b.type + "\n" + String(b.props?.data ?? "{}") + "\n```");
         break;
+      case "htmlReport": {
+        try {
+          const report = JSON.parse(String(b.props?.data || "{}"));
+          if (typeof report.title === "string") out.push("[HTML 보고서] " + report.title);
+        } catch { /* incomplete block */ }
+        break;
+      }
       case "ink": {
         // Handwriting: coordinates mean nothing to search or AI.
         let n = 0;

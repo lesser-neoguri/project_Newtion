@@ -101,6 +101,34 @@ npm run dev
 - **격리**: 게임은 `/g/<build_id>/…`에서 `Content-Security-Policy: sandbox`(+ iframe sandbox)로 열려 opaque origin에서 돕니다. 업로드된 코드는 Newtion 로그인 정보·저장소에 접근할 수 없고, 대신 게임 안 `localStorage`/IndexedDB 저장도 막힙니다. 큰 파일(.wasm/.data)은 스토리지로 바로 리다이렉트됩니다.
 - **제약**: pthreads(SharedArrayBuffer)가 필요한 빌드는 cross-origin isolation이 필요해 지원하지 않습니다(SDL2 기본 단일 스레드 빌드는 OK). 파일 하나 크기는 Supabase 플랜의 업로드 한도(무료 50MB)를 따릅니다. 빌드 URL을 아는 사람은 누구나 실행할 수 있습니다(추측 불가능한 UUID).
 
+## HTML 보고서
+
+문서에서 `/html`을 입력하고 **HTML 보고서**를 선택합니다. UTF-8 HTML 파일을 선택하거나 코드를 붙여 넣은 뒤 미리보기에서 확인하고 저장하세요. **웹 주소** 탭에서는 HTTPS 페이지를 연결할 수 있습니다. 외부 사이트는 독자가 미리보기를 눌러야 로드되며, 표시를 제한하는 사이트는 새 탭으로 열 수 있습니다.
+
+- [스프린트 보고서 예시](https://project-newtion.vercel.app/reports/example)는 가상 데이터로 만든 공개 샘플입니다. **HTML 저장**으로 내려받아 수정할 수 있습니다.
+- **크게 보기**에서 보고서 주소를 복사할 수 있습니다. 원본 페이지를 읽을 수 있는 로그인 사용자에게만 저장된 보고서가 표시됩니다. 다운로드한 파일에는 Newtion 권한이 적용되지 않습니다.
+- 본문에 저장하는 HTML은 256KB까지입니다. CSS, 인라인 SVG, data 이미지, `details`와 `summary`를 지원합니다. 미리보기와 다운로드에서는 스크립트, 외부 리소스, 외부 링크를 제거하거나 차단합니다. 원본은 문서에 남으므로 비밀번호, 인증 토큰, 비공개 키를 넣지 마세요.
+- 기존 문서의 JSON과 Yjs 상태에 저장하므로 별도 마이그레이션이나 공개 스토리지 버킷이 필요 없습니다.
+
+### MCP에서 프로젝트 정리본 작성하기
+
+예를 들어 “이번 스프린트 기획서와 작업 보드를 읽고, 완료율과 미해결 이슈를 반응형 HTML로 정리해 기획서 아래에 새 보고서로 만들어 줘”라고 요청하세요. 대상 페이지의 독자에게 공유해도 되는 내용만 넣으세요.
+
+1. `list_pages`, `read_page`, `query_database`로 지정된 원본과 대상을 확인합니다. AI가 정리본을 HTML로 작성합니다.
+2. `write_html_report`에 아래처럼 전달합니다. 기존 문서 끝에 추가하려면 `workspace_id`, `parent_id` 대신 `page_id`를 전달합니다. 웹 페이지를 연결하려면 `html` 대신 `url`을 사용합니다.
+
+```json
+{
+  "workspace_id": "<워크스페이스 UUID>",
+  "parent_id": "<상위 문서 UUID>",
+  "title": "스프린트 요약",
+  "html": "<style>body{padding:24px}strong{color:#146353}</style><h1>진행률</h1><strong>24 / 30건 완료</strong><details><summary>다음 검토</summary>모바일 화면 점검</details>",
+  "height": 420
+}
+```
+
+3. 반환된 `report_url`로 보고서를 엽니다. 이후 `read_html_report({page_id})`로 목록을 확인하고 `block_id`도 전달해 원본을 읽을 수 있습니다. 갱신할 때는 `write_html_report`에 `page_id`, `block_id`, `title`, 새 `html`을 함께 전달합니다. 같은 보고서의 주소가 유지됩니다.
+
 ## 🤖 Claude·Codex에서 Newtion 문서 고치기 (MCP)
 
 Claude Code, Claude 데스크톱, OpenAI Codex(CLI·IDE 확장)가 내 권한으로 Newtion 문서를 읽고 고칠 수 있습니다.
@@ -123,6 +151,7 @@ Claude Code, Claude 데스크톱, OpenAI Codex(CLI·IDE 확장)가 내 권한으
 | 도구 | 하는 일 |
 | --- | --- |
 | `list_workspaces`, `list_pages`, `search`, `read_page` | 워크스페이스·페이지 트리·검색·본문(Markdown) 읽기 |
+| `write_html_report`, `read_html_report` | HTML 보고서·웹 링크 추가, 갱신, 목록·원본 조회 |
 | `edit_page` | 본문에서 정확히 일치하는 문구를 찾아 바꾸기 |
 | `update_page`, `append_to_page` | 본문 전체 바꾸기 / 끝에 덧붙이기 |
 | `create_page`, `rename_page` | 페이지 만들기 / 제목·아이콘 바꾸기 |

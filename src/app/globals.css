@@ -156,6 +156,7 @@ body[data-dm] .chat-fab { display: none; }
 .bn-block-content[data-content-type="callout"],
 .bn-block-content[data-content-type="cards"],
 .bn-block-content[data-content-type="timeline"],
+.bn-block-content[data-content-type="htmlReport"],
 .bn-block-content[data-content-type="pixelCode"],
 .bn-block-content[data-content-type="spriteSheet"],
 .bn-block-content[data-content-type="pixelArt"],
@@ -164,6 +165,10 @@ body[data-dm] .chat-fab { display: none; }
 .bn-block-content[data-content-type="recipe"],
 .bn-block-content[data-content-type="spriteGallery"] { width: 100%; }
 
+.nb-report { min-width: 0; overflow: hidden; }
+.nb-report > .nb-head { flex-wrap: wrap; }
+.nb-report > .nb-head > .nb-title { min-width: 0; overflow-wrap: anywhere; white-space: normal; color: var(--foreground); font-size: 14px; }
+.nb-report iframe { border-radius: 5px; }
 .nb-callout { display: flex; gap: 10px; width: 100%; border-radius: 6px; padding: 12px 14px 12px 10px; margin: 2px 0; }
 .nb-callout-emoji { font-size: 20px; line-height: 1.2; border-radius: 4px; padding: 0 2px; }
 .nb-callout-emoji:hover { background: var(--hover); }
