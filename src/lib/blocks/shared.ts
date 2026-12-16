@@ -44,7 +44,8 @@ export const BLOCK_CONFIGS = {
 } as const;
 
 /** What each block is, for AI tools reading the fenced JSON. */
-export const BLOCK_HELP: Record<CustomBlockType, string> = {
+export const BLOCK_HELP: Record<CustomBlockType | "table", string> = {
+  table: '셀 배경색이 있는 일반 표. 표의 content.rows, columnWidths, 셀별 props와 링크를 유지하세요. 배경색은 셀의 props.backgroundColor이며 해제는 "default"입니다.',
   callout: '강조 박스. {"emoji":"💡","color":"gray|blue|green|yellow|orange|red|purple","text":"..."}',
   cards: '가로 스크롤 카드. {"width":220,"pixel":false,"cards":[{"title":"","tag":"","text":"","image":"url"}]}',
   timeline: '연대표. {"mode":"vertical|horizontal","events":[{"date":"","title":"","text":"","color":"#hex"}]}',
@@ -58,7 +59,7 @@ export const BLOCK_HELP: Record<CustomBlockType, string> = {
   pageGrid: '페이지 카드 격자(사이드바 순서). {"parent":"root"} = 워크스페이스 최상위 페이지, {"parent":"페이지 id"} = 그 페이지의 하위 페이지',
   calendar: '월별 캘린더·일정. 시간은 tz(기본 Asia/Seoul) 기준 벽시계 값, UTC 변환 없음. {"tz":"Asia/Seoul","events":[{"title":"","date":"YYYY-MM-DD","endDate":"YYYY-MM-DD(선택, 여러 날)","allDay":true,"start":"HH:MM(시간 일정만)","end":"HH:MM","status":"confirmed(확정)|tentative(후보)","note":""}]}',
   mainCalendar: '사용자 메인 캘린더 참조(일정 데이터는 블록에 없음, 소유자에게만 보임). {"ref":"calendar id","owner":"user id"} — AI는 새로 만들거나 바꾸지 말 것',
-  sheet: '계산 표(엑셀형). 칸 값은 문자열, "="로 시작하면 수식(SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, IF, IFERROR, AND, OR, NOT, ROUND, ABS, CONCAT, LEN, UPPER, LOWER, TODAY; 연산 + - * / ^ & 비교). {"cols":4,"rows":4,"cells":{"A1":"항목","B2":"2","D2":"=B2*C2","D4":"=SUM(D2:D3)"}} — 열은 A~Z, 행은 1~500',
+  sheet: '계산 표(엑셀형). 칸 값은 문자열, "="로 시작하면 수식(SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, IF, IFERROR, AND, OR, NOT, ROUND, ABS, CONCAT, LEN, UPPER, LOWER, TODAY; 연산 + - * / ^ & 비교). {"cols":4,"rows":4,"cells":{"A1":"항목","B2":"2","D2":"=B2*C2","D4":"=SUM(D2:D3)"},"colors":{"A1":"blue"}} — colors는 선택 사항. 셀 주소별 색상(red, orange, yellow, green, blue, purple, pink, brown, gray), 해제는 해당 키 삭제. 열은 A~Z, 행은 1~500',
   pdf: 'PDF 파일(비공개 저장소, 워크스페이스 멤버만 열람). {"path":"<workspace_id>/<id>.pdf","name":"파일명","size":0} 또는 쪽 인용 {"path":"…","name":"…","page":3,"cite":true} — AI는 path를 새로 만들지 말 것(기존 블록의 path만 인용에 재사용)',
   voice: '비공개 음성 메모(녹음한 사람만 재생). {"path":"<owner id>/<id>.webm","owner":"user id","name":"","size":0,"seconds":0,"mime":"audio/webm"} — AI는 새로 만들거나 바꾸지 말 것',
   htmlReport: 'HTML 보고서. {"title":"프로젝트 현황","html":"<style>...</style><h1>...</h1>","height":560} 또는 {"title":"외부 페이지","url":"https://..."}. write_html_report로 추가·수정. 문서 안에서는 스크립트와 외부 리소스 차단.',
@@ -85,19 +86,45 @@ export function parseData<T>(raw: string | undefined, fallback: T): T {
   try { return { ...fallback, ...JSON.parse(raw) }; } catch { return fallback; }
 }
 
+// Markdown tables have no cell fills. Preserve the full native content only when a fill is set.
+// Plain tables (including legacy arrays and templates) still use normal Markdown.
+function hasCellFill(b: AnyBlock): boolean {
+  return b.type === "table" && b.content?.rows?.some((row: AnyBlock) =>
+    row.cells?.some((cell: AnyBlock) => cell?.props?.backgroundColor && cell.props.backgroundColor !== "default"));
+}
+
+function decodeTable(json: AnyBlock, children: AnyBlock[]): AnyBlock | null {
+  const content = json?.content;
+  if (content?.type !== "tableContent" || !Array.isArray(content.rows) || !content.rows.length) return null;
+  for (const row of content.rows) {
+    if (!Array.isArray(row?.cells) || !row.cells.length) return null;
+    for (const cell of row.cells) {
+      if (typeof cell === "string" || Array.isArray(cell)) continue;
+      if (cell?.type !== "tableCell" || !(Array.isArray(cell.content) || typeof cell.content === "string")) return null;
+    }
+  }
+  if (content.columnWidths != null) {
+    if (!Array.isArray(content.columnWidths)) return null;
+    // JSON serializes an auto-sized column (undefined) as null.
+    content.columnWidths = content.columnWidths.map((w: unknown) => typeof w === "number" && w > 0 ? w : undefined);
+  }
+  return { type: "table", props: json.props ?? {}, content, children };
+}
+
 /** Custom blocks → fenced code blocks (recursively), for Markdown export. */
 export function toMdBlocks(blocks: AnyBlock[]): AnyBlock[] {
   return blocks.map((b) => {
     const children = b.children?.length ? toMdBlocks(b.children) : b.children;
-    if (!isCustom(b.type)) return children === b.children ? b : { ...b, children };
+    if (!isCustom(b.type) && !hasCellFill(b)) return children === b.children ? b : { ...b, children };
     let json: unknown;
-    if (b.type === "callout") json = { emoji: b.props?.emoji, color: b.props?.color, text: inlineText(b.content) };
+    if (b.type === "table") json = { props: b.props, content: b.content };
+    else if (b.type === "callout") json = { emoji: b.props?.emoji, color: b.props?.color, text: inlineText(b.content) };
     else { try { json = JSON.parse(b.props?.data || "{}"); } catch { json = {}; } }
     return {
       id: b.id,
       type: "codeBlock",
       props: { language: FENCE + b.type },
-      content: [{ type: "text", text: JSON.stringify(json, null, 2), styles: {} }],
+      content: [{ type: "text", text: JSON.stringify(json, null, b.type === "table" ? 0 : 2), styles: {} }],
       children: children ?? [],
     };
   });
@@ -109,9 +136,10 @@ export function fromMdBlocks(blocks: AnyBlock[]): AnyBlock[] {
     const children = b.children?.length ? fromMdBlocks(b.children) : b.children;
     const lang: string = b.type === "codeBlock" ? b.props?.language ?? "" : "";
     const type = lang.startsWith(FENCE) ? lang.slice(FENCE.length) : "";
-    if (!isCustom(type)) return children === b.children ? b : { ...b, children };
+    if (!isCustom(type) && type !== "table") return children === b.children ? b : { ...b, children };
     let json: Record<string, unknown>;
     try { json = JSON.parse(inlineText(b.content)); } catch { return b; }
+    if (type === "table") return decodeTable(json, children ?? []) ?? b;
     if (type === "callout") {
       return {
         type: "callout",

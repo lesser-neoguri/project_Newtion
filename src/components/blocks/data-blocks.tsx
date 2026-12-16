@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { Dices, Plus, Table2, Trash2 } from "lucide-react";
 import { Btn, Field, SWATCHES, Shell, uid, useBlockData, type AnyBlock, type AnyEditor } from "./common";
 
@@ -97,7 +97,18 @@ export function CurveView({ block, editor }: { block: AnyBlock; editor: AnyEdito
   const [d, set, editable] = useBlockData(block, editor, CURVE_DEFAULT);
   const [edit, setEdit] = useState(false);
   const [table, setTable] = useState(false);
-  const [hover, setHover] = useState<number | null>(null);
+  const [point, setHover] = useState<number | null>(null);
+  const plot = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(640);
+  useEffect(() => {
+    const container = plot.current;
+    if (!container) return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setWidth(Math.round(entry.contentRect.width));
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
   const editing = editable && edit;
 
   const xs = useMemo(() => {
@@ -113,10 +124,21 @@ export function CurveView({ block, editor }: { block: AnyBlock; editor: AnyEdito
 
   const all = computed.flatMap((c) => c.ys.filter(isFinite));
   const yMin = Math.min(0, ...all), yMax = Math.max(1, ...all);
-  const W = 640, H = 240, L = 48, B = 22, T = 10, R = 10;
+  // One SVG unit per CSS pixel keeps the axis labels legible on narrow screens.
+  const W = Math.max(200, width), H = W < 460 ? 200 : 240, L = 72, B = 26, T = 12, R = 12;
+  const hover = point !== null && point < xs.length ? point : null;
+  const labelWidth = Math.max(32, ...xs.map((x) => String(x).length * 8 + 12));
+  const count = Math.max(1, Math.min(4, xs.length - 1, Math.floor((W - L - R) / labelWidth)));
+  const xTicks = Array.from(new Set(Array.from({ length: count + 1 }, (_, i) => Math.round(i * (xs.length - 1) / count))));
   const sx = (i: number) => L + (xs.length > 1 ? (i / (xs.length - 1)) * (W - L - R) : 0);
   const sy = (v: number) => T + (1 - (v - yMin) / (yMax - yMin || 1)) * (H - T - B);
   const ticks = 4;
+  const inspect = (e: PointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * W;
+    const i = Math.round(((px - L) / (W - L - R)) * (xs.length - 1));
+    setHover(i < 0 || i >= xs.length || (e.pointerType === "touch" && i === hover) ? null : i);
+  };
 
   return (
     <Shell icon="📈" title="밸런스 곡선" actions={
@@ -154,28 +176,25 @@ export function CurveView({ block, editor }: { block: AnyBlock; editor: AnyEdito
       <div className="flex flex-wrap gap-3 px-1 pb-1 text-xs">
         {computed.map((c) => <span key={c.id} className="flex items-center gap-1"><span className="h-2 w-3 rounded-sm" style={{ background: c.color }} />{c.name || c.expr}</span>)}
       </div>
-      <div className="relative">
-        <svg viewBox={`0 0 ${W} ${H}`} className="w-full" onMouseLeave={() => setHover(null)}
-          onMouseMove={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            const px = ((e.clientX - r.left) / r.width) * W;
-            const i = Math.round(((px - L) / (W - L - R)) * (xs.length - 1));
-            setHover(i >= 0 && i < xs.length ? i : null);
-          }}>
+      <div ref={plot} className="relative">
+        <svg viewBox={`0 0 ${W} ${H}`} className="block w-full" role="img"
+          aria-label={`${d.xLabel}별 ${computed.map((s) => s.name || s.expr).join(", ")}`}
+          onPointerLeave={(e) => { if (e.pointerType !== "touch") setHover(null); }}
+          onPointerUp={(e) => { if (e.pointerType === "touch") inspect(e); }}
+          onPointerMove={(e) => { if (e.pointerType !== "touch") inspect(e); }}>
           {Array.from({ length: ticks + 1 }, (_, k) => {
             const v = yMin + ((yMax - yMin) * k) / ticks;
             return (
               <g key={k}>
                 <line x1={L} x2={W - R} y1={sy(v)} y2={sy(v)} stroke="currentColor" opacity={0.08} />
-                <text x={L - 6} y={sy(v) + 3} textAnchor="end" fontSize={10} fill="currentColor" opacity={0.5}>{fmt(v)}</text>
+                <text x={L - 8} y={sy(v) + 4} textAnchor="end" fontSize={12} fill="currentColor" opacity={0.75}>{fmt(v)}</text>
               </g>
             );
           })}
-          {[0, 0.25, 0.5, 0.75, 1].map((f) => {
-            const i = Math.round(f * (xs.length - 1));
-            return xs[i] !== undefined && <text key={f} x={sx(i)} y={H - 6} textAnchor="middle" fontSize={10} fill="currentColor" opacity={0.5}>{xs[i]}</text>;
-          })}
-          <text x={W - R} y={H - B - 4} textAnchor="end" fontSize={10} fill="currentColor" opacity={0.5}>{d.xLabel} →</text>
+          {xTicks.map((i) => xs[i] !== undefined && (
+            <text key={i} x={sx(i)} y={H - 6} textAnchor={i === xs.length - 1 ? "end" : "middle"}
+              fontSize={12} fill="currentColor" opacity={0.75}>{xs[i]}</text>
+          ))}
           {computed.map((c) => (
             <polyline key={c.id} fill="none" stroke={c.color} strokeWidth={2} strokeLinejoin="round"
               points={c.ys.map((v, i) => (isFinite(v) ? `${sx(i)},${sy(v)}` : "")).join(" ")} />
@@ -187,8 +206,9 @@ export function CurveView({ block, editor }: { block: AnyBlock; editor: AnyEdito
             </g>
           )}
         </svg>
+        <div className="mt-1 text-right text-xs opacity-75">{d.xLabel} →</div>
         {hover !== null && (
-          <div className="nb-tip" style={{ left: `${(sx(hover) / W) * 100}%` }}>
+          <div className="nb-tip" style={{ left: sx(hover), transform: `translateX(-${(sx(hover) / W) * 100}%)`, maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere" }}>
             <b>{d.xLabel} {xs[hover]}</b>
             {computed.map((c) => <div key={c.id} className="flex justify-between gap-3"><span style={{ color: c.color }}>{c.name || c.expr}</span><span className="tabular-nums">{fmt(c.ys[hover])}</span></div>)}
           </div>

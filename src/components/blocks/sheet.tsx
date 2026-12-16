@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { addr, computeSheet, display, FormulaError, FUNCTIONS, type Value } from "@/lib/formula";
+import { paintSheetCell, sheetColors, type CellColors } from "@/lib/cell-colors";
+import { CellPalette } from "../cell-colors";
 import { Btn, Shell, useBlockData, type AnyBlock, type AnyEditor } from "./common";
 
-export type SheetData = { cols: number; rows: number; cells: Record<string, string> };
+export type SheetData = { cols: number; rows: number; cells: Record<string, string>; colors?: CellColors };
 
 export const SHEET_DEFAULT: SheetData = {
   cols: 4,
@@ -23,7 +25,8 @@ function normalize(d: Partial<SheetData>): SheetData {
   const rows = Math.min(Math.max(Number(d.rows) || 1, 1), SHEET_LIMITS.rows);
   const cells: Record<string, string> = {};
   for (const [k, v] of Object.entries(d.cells ?? {})) if (typeof v === "string" && v !== "" && /^[A-Z]{1,3}\d{1,5}$/.test(k)) cells[k] = v.slice(0, 2000);
-  return { cols, rows, cells };
+  const colors = sheetColors(d.colors, cols, rows);
+  return colors ? { cols, rows, cells, colors } : { cols, rows, cells };
 }
 
 /** Text copied from Excel / Google Sheets / Numbers: rows by newline, cells by tab. */
@@ -48,12 +51,23 @@ export function SheetView({ block, editor }: { block: AnyBlock; editor: AnyEdito
   const selAddr = addr(Math.min(sel.c, data.cols - 1), Math.min(sel.r, data.rows - 1));
   useEffect(() => { if (editing != null) inputRef.current?.focus(); }, [editing, selAddr]);
 
+  useEffect(() => {
+    const grid = gridRef.current;
+    if (!grid || !grid.contains(document.activeElement)) return;
+    const cell = grid.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!cell) return;
+    const rect = cell.getBoundingClientRect(), box = grid.getBoundingClientRect();
+    const left = box.left + (grid.querySelector("th")?.clientWidth ?? 0) + 2;
+    if (rect.left < left) grid.scrollLeft += rect.left - left;
+    else if (rect.right > box.right - 2) grid.scrollLeft += rect.right - box.right + 2;
+  }, [selAddr]);
+
   const writeCells = (patch: Record<string, string>, grow?: { cols?: number; rows?: number }) =>
     set((d) => {
       const cur = normalize(d);
       const cells = { ...cur.cells };
       for (const [k, v] of Object.entries(patch)) { if (v === "") delete cells[k]; else cells[k] = v.slice(0, 2000); }
-      return normalize({ cols: Math.max(cur.cols, grow?.cols ?? 0), rows: Math.max(cur.rows, grow?.rows ?? 0), cells });
+      return normalize({ ...cur, cols: Math.max(cur.cols, grow?.cols ?? 0), rows: Math.max(cur.rows, grow?.rows ?? 0), cells });
     });
 
   // Focus the grid right away (keys typed next must not land on <body> while the input unmounts), and
@@ -128,7 +142,7 @@ export function SheetView({ block, editor }: { block: AnyBlock; editor: AnyEdito
       const m = /^([A-Z]+)(\d+)$/.exec(k);
       return m && m[1].length === 1 && m[1].charCodeAt(0) - 65 < cols && Number(m[2]) <= rows;
     }));
-    return { cols, rows, cells };
+    return normalize({ ...cur, cols, rows, cells });
   });
 
   const pasteRef = useRef(onPaste);
@@ -145,7 +159,7 @@ export function SheetView({ block, editor }: { block: AnyBlock; editor: AnyEdito
   const lastColEmpty = !Object.keys(data.cells).some((k) => k.startsWith(String.fromCharCode(64 + data.cols)) && /^[A-Z]\d/.test(k));
 
   return (
-    <Shell icon="🧮" title="계산 표" actions={<>
+    <Shell className="nt-sheet" icon="🧮" title="계산 표" actions={<>
       <Btn onClick={() => setHelp((h) => !h)} active={help} title="쓸 수 있는 함수">함수 ƒx</Btn>
       {editable && <>
         <Btn onClick={() => resize(0, 1)} disabled={data.rows >= SHEET_LIMITS.rows} title="맨 아래에 행 추가">+ 행</Btn>
@@ -162,6 +176,12 @@ export function SheetView({ block, editor }: { block: AnyBlock; editor: AnyEdito
           <span className="min-w-0 flex-1 truncate font-mono text-xs" data-sheet-formula title={data.cells[selAddr] ?? ""}>{data.cells[selAddr] ?? ""}</span>
         )}
       </div>
+      {editable && <CellPalette value={data.colors?.[selAddr]} paint={(color) => {
+        if (!editor.isEditable) return;
+        commit();
+        set((d) => paintSheetCell(normalize(d), selAddr, color));
+        focusGrid();
+      }} />}
       {help && (
         <div className="mb-2 rounded-md border border-line bg-hover/40 p-2 text-xs" data-sheet-help>
           <div className="mb-1 text-muted">수식은 <code>=</code>로 시작해요. 예: <code>=SUM(A1:A3)</code>, <code>=B2*C2</code>, <code>=IF(A1&gt;10,&quot;많음&quot;,&quot;적음&quot;)</code>. 엑셀에서 여러 칸을 복사해 붙여 넣을 수 있어요.</div>
@@ -180,7 +200,7 @@ export function SheetView({ block, editor }: { block: AnyBlock; editor: AnyEdito
         onKeyDown={onGridKey}
         className="sheet-grid max-w-full overflow-x-auto rounded-md border border-line outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
       >
-        <table className="border-collapse text-sm">
+        <table className="border-collapse text-sm" style={{ minWidth: `calc(2.5rem + ${data.cols * 8.75}rem)` }}>
           <thead>
             <tr>
               <th className="sticky left-0 z-10 w-9 min-w-9 border-b border-r border-line bg-hover/60" />
@@ -200,7 +220,7 @@ export function SheetView({ block, editor }: { block: AnyBlock; editor: AnyEdito
                   const err = v instanceof FormulaError;
                   const num = typeof v === "number";
                   return (
-                    <td key={c} role="gridcell" aria-selected={isSel} data-cell={a}
+                    <td key={c} data-background-color={data.colors?.[a]} role="gridcell" aria-selected={isSel} data-cell={a}
                       onClick={() => {
                         if (isSel) { if (editable && editing == null) setEditing(data.cells[a] ?? ""); return; } // tap a selected cell to edit (phones)
                         if (editing != null) commit();
@@ -222,7 +242,7 @@ export function SheetView({ block, editor }: { block: AnyBlock; editor: AnyEdito
                           className="absolute inset-0 w-full bg-background px-1.5 font-mono text-[16px] outline-none md:text-sm"
                         />
                       ) : (
-                        <span className="block truncate" title={data.cells[a]?.startsWith("=") ? data.cells[a] : undefined}>{display(v)}</span>
+                        <span className="block" title={data.cells[a]?.startsWith("=") ? data.cells[a] : undefined}>{display(v)}</span>
                       )}
                     </td>
                   );

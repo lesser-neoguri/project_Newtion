@@ -415,6 +415,72 @@ select.nb-field { border-color: var(--border); padding: 1px 2px; }
   .nb-ws-move button { width: 34px; height: 34px; }
 }
 
+/* Fill the editor without writing viewport-specific widths into documents.
+   ProseMirror supplies the sum of the column minima and explicit widths inline. */
+.bn-editor [data-content-type="table"], .bn-editor [data-content-type="sheet"] {
+  min-width: 0; max-width: 100%; flex-direction: column;
+}
+.bn-editor [data-content-type="table"] .tableWrapper, .nt-sheet .sheet-grid {
+  min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.bn-editor [data-content-type="table"] .tableWrapper-inner > table:has(col:not([style*="width"])) {
+  table-layout: fixed; width: 100% !important;
+}
+.bn-editor [data-content-type="table"] .tableWrapper :is(td, th), .nt-sheet .sheet-grid td {
+  padding: 9px 12px; height: 44px; line-height: 1.55; overflow-wrap: anywhere; word-break: keep-all;
+  vertical-align: middle; white-space: normal;
+}
+.bn-editor [data-content-type="table"] .tableWrapper :is(td, th) > p {
+  margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: keep-all;
+}
+.nt-sheet { min-width: 0; }
+.nt-sheet > .nb-head { flex-wrap: wrap; }
+.nt-sheet .sheet-grid table { width: 100%; table-layout: fixed; font-size: 15px; }
+.nt-sheet .sheet-grid th { height: 32px; font-weight: 500; background-color: var(--sidebar); }
+.nt-sheet .sheet-grid thead th:first-child { width: 2.5rem; }
+.nt-sheet .sheet-grid th.bg-accent\/10 { background-color: color-mix(in srgb, var(--accent) 14%, var(--background)); }
+.nt-sheet .sheet-grid td > span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.nt-cell-palette {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; max-width: 100%;
+  padding: 4px 6px; margin: 0 0 6px; background: var(--background);
+  border-radius: 8px; border: 1px solid var(--border); color: var(--foreground);
+  font-size: 13px; line-height: 1.4; user-select: none; container-type: inline-size;
+}
+.bn-editor [data-content-type="table"] > .nt-cell-palette {
+  position: sticky; bottom: 6px; z-index: 3; margin: -8px 0 6px;
+}
+.nt-cell-palette > span, .nt-cell-palette button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-weight: 500;
+}
+.nt-cell-palette button { min-height: 34px; padding: 0; border-radius: 6px; }
+.nt-cell-palette button:disabled { opacity: .45; }
+.nt-cell-palette button:enabled:hover { background: var(--hover); }
+.nt-cell-palette button:focus-visible { outline: 2px solid var(--accent); }
+.nt-swatches { display: flex; max-width: 100%; flex: 1; }
+.nt-swatches button { flex: 1; min-width: 0; max-width: 38px; }
+.nt-swatches button span {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.nt-swatches button[aria-pressed="true"] span { outline: 2px solid var(--accent); outline-offset: 1px; }
+.nt-cell-palette .nt-reset { padding: 0 6px; }
+@container (max-width: 460px) {
+  .nt-cell-palette .nt-swatches { order: 3; flex-basis: 100%; justify-content: space-between; }
+  .nt-cell-palette .nt-reset { margin-left: auto; }
+}
+@media (prefers-color-scheme: dark) {
+  .bn-editor :is(td, th, .nt-swatches span)[data-background-color="red"] { background-color: #633439; }
+  .bn-editor :is(td, th, .nt-swatches span)[data-background-color="orange"] { background-color: #684127; }
+  .bn-editor :is(td, th, .nt-swatches span)[data-background-color="yellow"] { background-color: #605122; }
+  .bn-editor :is(td, th, .nt-swatches span)[data-background-color="green"] { background-color: #234e41; }
+  .bn-editor :is(td, th, .nt-swatches span)[data-background-color="blue"] { background-color: #254862; }
+  .bn-editor :is(td, th, .nt-swatches span)[data-background-color="purple"] { background-color: #4f3764; }
+  .bn-editor :is(td, th, .nt-swatches span)[data-background-color="pink"] { background-color: #60304d; }
+  .bn-editor :is(td, th, .nt-swatches span)[data-background-color="brown"] { background-color: #4d3d34; }
+  .bn-editor :is(td, th, .nt-swatches span)[data-background-color="gray"] { background-color: #404448; }
+}
+
 /* Phones (iPhone web app): the page body never pans sideways. Anything wider than the screen —
    tables and code — scrolls inside its own box instead, and an edge swipe there doesn't drag the page. */
 @media (max-width: 767px) {
@@ -422,14 +488,6 @@ select.nb-field { border-color: var(--border); padding: 1px 2px; }
   .ws-root, .ws-root main { max-width: 100%; overflow-x: hidden; }
   .page-scroller { overflow-x: hidden; overscroll-behavior-x: none; }
   .page-scroller .bn-editor { max-width: 100%; overflow-wrap: anywhere; }
-  /* Tables keep readable columns and scroll horizontally inside their wrapper. */
-  .bn-editor [data-content-type="table"] { max-width: 100%; }
-  .bn-editor [data-content-type="table"] .tableWrapper {
-    max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch;
-  }
-  /* BlockNote ships `width: auto !important` / `min-width: auto !important` for tables, so these need !important too. */
-  .page-scroller .bn-editor [data-content-type="table"] table { table-layout: auto; width: max-content !important; min-width: 100%; }
-  .page-scroller .bn-editor [data-content-type="table"] :is(td, th) { min-width: 7rem !important; overflow-wrap: normal; }
   /* Code keeps its lines and scrolls inside the block. */
   .bn-block-content[data-content-type="codeBlock"] { max-width: 100%; }
   .bn-block-content[data-content-type="codeBlock"] > pre {
